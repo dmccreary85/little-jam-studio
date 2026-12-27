@@ -1,0 +1,94 @@
+# Little Jam Studio
+
+A kid-friendly, browser-based music studio, rainbow keyboard, and piano practice playground built for iPads, phones, and laptops.
+
+**Live Demo:** [little-jam-studio.web.app](https://little-jam-studio.web.app)
+
+| Band Studio (Showtime Stage) | Cozy Craft & Silly Parrot |
+| :---: | :---: |
+| ![Band Studio in Showtime Stage mode](docs/screenshots/studio-showtime.webp) | ![Cozy Craft vibe and Silly Parrot Voice Booth](docs/screenshots/studio-cozy-parrot.webp) |
+| **Free Play 6-Layer Looper** | **Practice Hub (16-Song Coach & Custom Song Maker)** |
+| ![Free Play rainbow keyboard and 4-bar looper](docs/screenshots/freeplay.webp) | ![Practice Song Coach with falling rainbow notes, difficulty filters, and Add Song](docs/screenshots/practice-songcoach.webp) |
+
+## Key Features
+
+- **Band Studio:** Build 4-bar songs with four animated bandmates onstage. Tap **Dino Drummer** for four chunky drum pads and a 4x8 step sequencer (with a one-tap Surprise Beat button), **Bass Bear** for bass grooves and keyboard lines, **Synth Unicorn** for melody voices and one-tap Magic Chords, and **Silly Parrot** for funny voice layers. Switch bandmates with a tap, mute or unmute parts live, tweak parts in the 4-bar Track Editor, trigger live sound-effect pads, and rely on silent autosave plus a 10-second **Bring it back** recovery toast if a song is cleared or replaced.
+- **My Sound Sampler & Waveform Trimmer:** Record any laugh, clap, pet sound, or silly voice directly from the microphone, then play it pitch-shifted across the rainbow keyboard. Includes a Loop toggle, a non-destructive waveform trimmer with pitch preview keys, and a local Saved Sounds bank.
+- **6-Clip Silly Parrot:** Layer up to six voice clips across a 4-bar song using either quick **Say Something!** recording or beat-synced **Sing Along** recording. Apply four voice effects (**Normal**, **Squeaky**, **Robot**, and **Dino**), place clips on an 8-slot bar timeline, or repeat a clip on every bar.
+- **Free Play 6-Layer Looper:** Play a one-octave or two-octave rainbow keyboard with six instruments (Keytar, Piano, Space, Kalimba, Bass, and My Sound). Open the **Modes & FX** drawer for Auto-Chord, Rainbow Arp, octave shifts, Sustain, Bounce Echo, a built-in Groove Companion beat, and optional microphone piano listening. Stack up to six loop layers on the 4-bar piano roll and send them straight into Band Studio with each layer's original voice intact.
+- **Practice Hub:** Four friendly learning modes designed for young players:
+  - **Song Coach (16 Built-In Songs + Custom Song Maker):** Sixteen public-domain melodies sorted across Starter, Groovy, and Superstar levels (*Twinkle Twinkle Little Star*, *Hot Cross Buns*, *Mary Had a Little Lamb*, *Frère Jacques*, *London Bridge*, *Wheels on the Bus*, *Baa, Baa, Black Sheep*, *Ode to Joy*, *Old MacDonald*, *Row, Row, Row Your Boat*, *Itsy Bitsy Spider*, *If You're Happy & You Know It*, *Yankee Doodle*, *Happy Birthday*, *Jingle Bells*, and *When the Saints Go Marching In*) with colour-matched falling notes, lyrics, optional finger numbers (1 to 5), **Wait for Me** or **Keep Going** pacing, difficulty filter pills, and adjustable speed (`0.6x` to `1.2x`).
+  - **Unlimited Custom Songs & MIDI/JSON Importer:** Tap **Add Song** inside Song Coach to create your own practice songs in three ways: **Tap Keys** directly on the rainbow keyboard with live note pills and lyrics, type or paste **Quick Notes** (`C D E C | E F G2`) with one-tap examples, or **Import File** from Standard MIDI (`.mid`/`.midi`) melodies or exported Little Jam Studio `.json` files. Custom songs save locally in IndexedDB with edit, export, and undoable delete controls.
+  - **Copy the Parrot:** A call-and-response ear game across Starter, Groovy, and Superstar levels with zero harsh error buzzers.
+  - **Keyboard Explorer:** Four hands-on lessons covering black-key landmarks, high and low pitch, rhythm, and chords.
+  - **Producer Lab:** Six guided studio missions that launch straight into Band Studio.
+  - **Listen to My Piano (Optional Mic):** Play a real acoustic or toy keyboard near the device microphone to light up on-screen keys and trigger notes in Practice and Free Play.
+- **Showtime & Cozy Craft Vibes:** Switch anytime between **Showtime** (theatre curtains, glowing stage lights, and comedy gag SFX) and **Cozy Craft** (warm wooden stage, paper lanterns, and gentle nature foley SFX).
+- **No Dark Patterns:** Everything is unlocked from the first tap. There are no accounts, no paywalls, no ads, no streak guilt, no countdown locks, and no harsh failure sounds.
+
+## Privacy & Parent Safety Guarantee
+
+Little Jam Studio is built so parents can hand over an iPad or phone without worrying about data collection:
+
+- **100% browser-local audio and storage:** All instruments, drum synthesis, voice effects, MIDI parsing, and pitch detection run locally in the browser using the Web Audio API. Songs, working drafts, custom practice songs, custom samples, and Parrot voice clips stay in the device's local IndexedDB (falling back safely to temporary session memory if private browsing blocks storage).
+- **Zero accounts, zero analytics, zero tracking:** No sign-ups, no cookies for tracking, no telemetry beacons, and no crash reporters.
+- **Zero external network requests:** All sprites, sound effects, callouts, and UI fonts (`@fontsource/fredoka` and `@fontsource/nunito`) are self-hosted inside the app bundle. Once loaded, the app makes zero requests to third-party domains.
+- **Microphone recordings never leave the device:** Audio captured for Silly Parrot, My Sound, or Listen to My Piano is processed locally in memory and local IndexedDB only. Audio only leaves the browser if you explicitly choose **Save** and download or share an offline `.wav` mixdown.
+
+## Quick Start
+
+Requires Node.js 20 or newer.
+
+```bash
+npm ci
+npm run dev
+```
+
+Other helpful commands:
+
+```bash
+npm test          # Run the Vitest unit and UI test suite
+npm run typecheck # Run TypeScript type checking
+npm run build     # Build the production static bundle into dist/
+npm run preview   # Preview the built dist/ bundle locally
+```
+
+## Self-Hosting
+
+Because Little Jam Studio builds to a plain static site in `dist/`, you can host it anywhere that serves static files over HTTPS:
+
+- **Firebase Hosting:** `firebase.json` is already configured to serve `dist/` with SPA rewrites and immutable asset caching. Run `npm run build` followed by `firebase deploy`.
+- **Cloudflare Pages:** Connect the repository, set the build command to `npm run build`, and set the output directory to `dist`.
+- **GitHub Pages:** Build `dist/` with the matching `base` path in `vite.config.ts` (if serving from a subpath) and publish the `dist/` folder via GitHub Actions.
+
+> **HTTPS requirement:** Modern browsers only allow microphone access (`navigator.mediaDevices.getUserMedia`) on `https://` origins or `http://localhost`. Serve over HTTPS if you want Silly Parrot, My Sound, and Listen to My Piano to work on phones and tablets.
+
+## iPad & iPhone Tips
+
+- **Add to Home Screen:** Open the app in Safari, tap **Share**, and choose **Add to Home Screen** for a full-screen, distraction-free studio.
+- **No sound on iPad or iPhone?** Web Audio in Safari respects the hardware Silent Mode switch. Flip Silent Mode off on the side of the device (or in Control Centre), turn the media volume up, and tap the yellow **`?`** button in the top bar to run the built-in **Test Sound** chime.
+
+## Architecture & License
+
+```text
+little-jam-studio/
+├── public/assets/           # Optimised WebP sprites, MP3 SFX, voice callouts, PWA icons
+├── src/
+│   ├── core/                # Data models, 16 songs, MIDI/text/JSON song importer, missions, IndexedDB storage
+│   ├── audio/               # Web Audio synth, mic capture, pitch detection, Parrot FX, WAV bouncer
+│   ├── state/               # Studio React context, silent autosave, undo & Bring-it-back recovery
+│   ├── components/
+│   │   ├── decks/           # DrumDeck, BassDeck, SynthDeck, ParrotDeck, PianoKeyboard
+│   │   ├── freeplay/        # FreePlayView, FreePlayKeyboard, 6-layer FreePlayLooper
+│   │   ├── practice/        # PracticeHubView, SongCoachView, SongCreatorModal, CopyParrotView, Explorer, ProducerLab
+│   │   └── modals/          # TrackEditor, SampleEditor, SaveExport, SongsLibrary, QuickHelp
+│   └── styles/              # Studio layout, responsive mobile/tablet styles, reduced-motion rules
+├── docs/screenshots/        # README showcase WebP screenshots
+├── ASSETS.md                # Full asset provenance and licensing table
+└── LICENSE                  # PolyForm Noncommercial License 1.0.0
+```
+
+- **Repository:** [github.com/dmccreary85/little-jam-studio](https://github.com/dmccreary85/little-jam-studio)
+- **Assets & Provenance:** See [`ASSETS.md`](ASSETS.md) for the full breakdown of artwork, audio (CC BY-NC-SA 4.0), self-hosted fonts (SIL OFL 1.1), and public-domain songs.
+- **License:** Source code is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for personal, family, hobby, educational, and non-profit use; commercial use is not permitted). Custom artwork and audio assets are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **Contributing:** Pull requests and bug reports are welcome. Please keep all audio and UI assets self-hosted with clear licensing, and never commit personal photos, children's voice recordings, or identifying details to the repository.
