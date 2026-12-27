@@ -23,6 +23,7 @@ import {
   audibleBassNotes,
   audibleSynthNotes,
   autoFingerForMidi,
+  buildAiSongPrompt,
   clampBpm,
   cozyMarimba,
   createBlankSong,
@@ -58,6 +59,7 @@ import {
   noteLetter,
   noteMatches,
   nudgeLayer,
+  parseImportedSongText,
   parseMidiFileToSongNotes,
   parseNoteTextToSongNotes,
   parsePracticeSongJson,
@@ -1284,5 +1286,55 @@ describe('Studio Storage (IndexedDB with In-Memory Fallback)', () => {
     expect(await memStorage.listCustomPracticeSongs()).toHaveLength(1);
     await memStorage.deleteCustomPracticeSong('custom-test-1');
     expect(await memStorage.listCustomPracticeSongs()).toHaveLength(0);
+  });
+
+  it('builds a complete AI song prompt and parses fenced/prose AI JSON or Quick Notes cleanly', () => {
+    const genericPrompt = buildAiSongPrompt();
+    expect(genericPrompt).toContain('[SONG NAME HERE]');
+    expect(genericPrompt).toContain('MIDI 60 (C4) through 72 (C5)');
+
+    const namedPrompt = buildAiSongPrompt('Baby Shark');
+    expect(namedPrompt).toContain('"Baby Shark"');
+
+    // Fenced JSON wrapped in friendly prose + string note fallback + iOS envelope compatibility
+    const aiReply = [
+      'Sure thing! Here is your melody:',
+      '```json',
+      JSON.stringify({
+        format: 'little-jam-song-v1',
+        song: {
+          title: 'Shark Groove',
+          emoji: '🦈',
+          difficulty: 'starter',
+          baseBpm: 108,
+          bandMate: 'bassBear',
+          notes: [
+            { midiNote: 62, startBeat: 0, durationBeats: 1, lyric: 'Ba-' },
+            { midiNote: 'E4', startBeat: 1, durationBeats: 1, lyric: 'by' },
+            { note: 'G4', startBeat: 2, durationBeats: 0.5, lyric: 'Shark' },
+          ],
+        },
+      }),
+      '```',
+      'Have fun playing!',
+    ].join('\n');
+
+    const parsedJson = parsePracticeSongJson(aiReply);
+    expect(parsedJson).not.toBeNull();
+    expect(parsedJson!.title).toBe('Shark Groove');
+    expect(parsedJson!.notes.map((n) => n.midiNote)).toEqual([62, 64, 67]);
+    expect(parsedJson!.notes.map((n) => n.lyric)).toEqual(['Ba-', 'by', 'Shark']);
+
+    const viaSmartPaste = parseImportedSongText(aiReply);
+    expect(viaSmartPaste.kind).toBe('json');
+
+    const viaQuickNotes = parseImportedSongText('C D E C | E F G2');
+    expect(viaQuickNotes.kind).toBe('quickNotes');
+    if (viaQuickNotes.kind === 'quickNotes') {
+      expect(viaQuickNotes.notes).toHaveLength(7);
+    }
+
+    const brokenJson = parseImportedSongText('{ "title": "Oops", "notes": [ ');
+    expect(brokenJson.kind).toBe('error');
   });
 });

@@ -2193,6 +2193,104 @@
   font-weight: 800;
 }
 
+.scm-ai-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 2.5px solid #1e2338;
+  background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 100%);
+}
+
+.scm-ai-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.scm-ai-icon {
+  font-size: 1.85rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.scm-ai-copy strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  color: #1e2338;
+  margin-bottom: 2px;
+}
+
+.scm-ai-copy p {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.4;
+}
+
+.scm-ai-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scm-ai-song-input {
+  flex: 1 1 220px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+
+.scm-prompt-details {
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  padding: 6px 10px;
+}
+
+.scm-prompt-summary {
+  cursor: pointer;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #4f46e5;
+  user-select: none;
+}
+
+.scm-prompt-pre {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.74rem;
+  line-height: 1.42;
+  color: #1e293b;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 190px;
+  overflow-y: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.scm-ai-paste-box {
+  font-size: 0.82rem;
+}
+
+.scm-ai-paste-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
 .scm-import-zone {
   display: flex;
   flex-direction: column;

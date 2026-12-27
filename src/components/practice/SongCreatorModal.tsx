@@ -12,7 +12,9 @@ import { ALL_BAND_MEMBERS, BandMemberMeta } from '../../core/models';
 import { SongDifficultyMeta } from '../../core/practiceSongs';
 import {
   autoFingerForMidi,
+  buildAiSongPrompt,
   MAX_IMPORTED_NOTES,
+  parseImportedSongText,
   parseMidiFileToSongNotes,
   parseNoteTextToSongNotes,
   parsePracticeSongJson,
@@ -136,6 +138,9 @@ export function SongCreatorModal({
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
+  const [aiSongIdea, setAiSongIdea] = useState<string>('');
+  const [aiPasteText, setAiPasteText] = useState<string>('');
+  const [promptCopied, setPromptCopied] = useState<boolean>(false);
 
   const [pressedNotes, setPressedNotes] = useState<Set<number>>(
     () => new Set()
@@ -150,6 +155,7 @@ export function SongCreatorModal({
   const previewRunIdRef = useRef<number>(0);
   const previewSoundingRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   const stopPreview = useCallback(() => {
     previewRunIdRef.current += 1;
@@ -203,6 +209,9 @@ export function SongCreatorModal({
     setImportNotice(null);
     setImportWarnings([]);
     setImportError(null);
+    setAiSongIdea('');
+    setAiPasteText('');
+    setPromptCopied(false);
     setPressedNotes(new Set());
     setIsSaving(false);
   }, [initialSong, isOpen, stopPreview]);
@@ -222,7 +231,12 @@ export function SongCreatorModal({
   }, [isOpen, onClose, stopPreview]);
 
   useEffect(() => {
-    return () => stopPreview();
+    return () => {
+      stopPreview();
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
   }, [stopPreview]);
 
   const handleTabChange = useCallback(
@@ -349,6 +363,123 @@ export function SongCreatorModal({
     },
     [stopPreview, syncQuickNotes]
   );
+
+  const aiPromptText = useMemo(
+    () => buildAiSongPrompt(aiSongIdea || title),
+    [aiSongIdea, title]
+  );
+
+  const handleCopyAiPrompt = useCallback(async () => {
+    let copied = false;
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        await navigator.clipboard.writeText(aiPromptText);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = aiPromptText;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      setPromptCopied(true);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setPromptCopied(false);
+        copiedTimerRef.current = null;
+      }, 2600);
+    } else {
+      setImportError(
+        'Could not copy automatically — open "Preview prompt" below to select and copy it.'
+      );
+    }
+  }, [aiPromptText]);
+
+  const loadPastedSongString = useCallback(
+    (rawText: string) => {
+      stopPreview();
+      setImportError(null);
+      setImportNotice(null);
+      setImportWarnings([]);
+
+      const result = parseImportedSongText(rawText);
+      if (result.kind === 'error') {
+        setImportError(result.error);
+        return;
+      }
+
+      if (result.kind === 'json') {
+        const imported = result.song;
+        setTitle(imported.title);
+        setEmoji(imported.emoji);
+        setBandMate(imported.bandMate);
+        setDifficulty(imported.difficulty);
+        setBaseBpm(imported.baseBpm);
+        setNotes(imported.notes);
+        setCursorBeat(computeEndBeat(imported.notes));
+        setQuickNoteText(songNotesToNoteText(imported.notes));
+        setQuickLyricsText(songNotesToLyricsText(imported.notes));
+        setImportNotice(
+          `Loaded "${imported.title}" (${imported.notes.length} notes, ${imported.baseBpm} BPM)! Tap Hear Tune or Save & Play.`
+        );
+        return;
+      }
+
+      setNotes(result.notes);
+      setCursorBeat(computeEndBeat(result.notes));
+      setQuickNoteText(songNotesToNoteText(result.notes));
+      setQuickLyricsText('');
+      setImportWarnings(result.warnings);
+      setImportNotice(
+        `Loaded ${result.notes.length} pasted notes! Give your song a name above, then tap Hear Tune or Save & Play.`
+      );
+    },
+    [stopPreview]
+  );
+
+  const handlePasteFromClipboard = useCallback(async () => {
+    setImportError(null);
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.readText === 'function'
+      ) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim().length > 0) {
+          setAiPasteText(clip);
+          loadPastedSongString(clip);
+          return;
+        }
+      }
+    } catch {
+      // Clipboard read permission declined — let user paste directly into the box
+    }
+    setImportError(
+      'Paste the AI reply into the box below, then tap Load Song.'
+    );
+  }, [loadPastedSongString]);
 
   // Import File tab handler
   const handleFileChange = useCallback(
@@ -726,7 +857,7 @@ export function SongCreatorModal({
               className={`scm-tab-btn${activeTab === 'importFile' ? ' is-active' : ''}`}
               onClick={() => handleTabChange('importFile')}
             >
-              📂 Import File
+              ✨ AI &amp; Import
             </button>
           </div>
 
@@ -913,15 +1044,121 @@ export function SongCreatorModal({
             </div>
           )}
 
-          {/* Tab 3: Import File (.mid / .midi / .json) */}
+          {/* Tab 3: Ask Any AI + Import File (.mid / .midi / .json) */}
           {activeTab === 'importFile' && (
             <div className="modal-section-card scm-panel">
+              {/* Ask Any AI Card */}
+              <div className="scm-ai-card">
+                <div className="scm-ai-head">
+                  <span className="scm-ai-icon" aria-hidden="true">
+                    🤖
+                  </span>
+                  <div className="scm-ai-copy">
+                    <strong>Ask Any AI to Write Any Song</strong>
+                    <p>
+                      Type a song name (like <em>Bluey Theme</em> or{' '}
+                      <em>Let It Go</em>), copy this prompt into ChatGPT,
+                      Gemini, or Claude, then paste the reply below!
+                    </p>
+                  </div>
+                </div>
+
+                <div className="scm-ai-row">
+                  <input
+                    type="text"
+                    className="modal-text-input scm-ai-song-input"
+                    value={aiSongIdea}
+                    onChange={(e) => setAiSongIdea(e.target.value)}
+                    placeholder={
+                      title.trim()
+                        ? `Using "${title.trim()}" (or type another song)`
+                        : 'What song? e.g. Bluey Theme, Baby Shark, Mario...'
+                    }
+                    aria-label="Song to ask your AI for"
+                    maxLength={80}
+                  />
+                  <button
+                    type="button"
+                    className="chunky-btn chunky-btn--sm"
+                    style={{
+                      ['--btn-fill' as string]: promptCopied
+                        ? '#4ADE80'
+                        : '#FEF08A',
+                      ['--btn-fg' as string]: '#1E2338',
+                    }}
+                    onClick={() => void handleCopyAiPrompt()}
+                  >
+                    {promptCopied ? '✅ Prompt Copied!' : '📋 Copy AI Prompt'}
+                  </button>
+                </div>
+
+                <details className="scm-prompt-details">
+                  <summary className="scm-prompt-summary">
+                    Preview prompt text
+                  </summary>
+                  <pre className="scm-prompt-pre">{aiPromptText}</pre>
+                </details>
+
+                <div className="scm-field">
+                  <label htmlFor="scm-ai-paste" className="scm-label">
+                    Paste AI Reply (JSON or Quick Notes)
+                  </label>
+                  <textarea
+                    id="scm-ai-paste"
+                    className="scm-textarea scm-ai-paste-box"
+                    rows={4}
+                    value={aiPasteText}
+                    onChange={(e) => setAiPasteText(e.target.value)}
+                    placeholder='Paste the JSON (or C D E F G notes) from ChatGPT, Gemini, or Claude here...'
+                  />
+                  <div className="scm-ai-paste-actions">
+                    <button
+                      type="button"
+                      className="scm-mini-btn"
+                      onClick={() => void handlePasteFromClipboard()}
+                    >
+                      📋 Paste &amp; Load
+                    </button>
+                    <button
+                      type="button"
+                      className="chunky-btn chunky-btn--sm"
+                      style={{
+                        ['--btn-fill' as string]: '#C4B5FD',
+                        ['--btn-fg' as string]: '#1E2338',
+                      }}
+                      disabled={aiPasteText.trim().length === 0}
+                      onClick={() => loadPastedSongString(aiPasteText)}
+                    >
+                      ✨ Load Pasted Song
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {importNotice && (
+                <div className="deck-status-pill deck-status-pill--good">
+                  ✅ {importNotice}
+                </div>
+              )}
+
+              {importWarnings.length > 0 && (
+                <div className="scm-warn-box" role="status">
+                  ℹ️ {importWarnings.join(' ')}
+                </div>
+              )}
+
+              {importError && (
+                <div className="sampler-badge sampler-badge--error">
+                  ⚠️ {importError}
+                </div>
+              )}
+
               <div className="scm-import-zone">
                 <span className="scm-import-icon" aria-hidden="true">
                   🎼
                 </span>
                 <div className="scm-import-copy">
-                  <strong>Import a MIDI Melody or Shared Song</strong>
+                  <strong>Or Import a MIDI / Song File</strong>
                   <p>
                     Choose any Standard MIDI file (<code>.mid</code> /{' '}
                     <code>.midi</code>) or an exported Little Jam Studio song (
@@ -950,24 +1187,6 @@ export function SongCreatorModal({
                   📂 Choose .mid or .json File
                 </button>
               </div>
-
-              {importNotice && (
-                <div className="deck-status-pill deck-status-pill--good">
-                  ✅ {importNotice}
-                </div>
-              )}
-
-              {importWarnings.length > 0 && (
-                <div className="scm-warn-box" role="status">
-                  ℹ️ {importWarnings.join(' ')}
-                </div>
-              )}
-
-              {importError && (
-                <div className="sampler-badge sampler-badge--error">
-                  ⚠️ {importError}
-                </div>
-              )}
             </div>
           )}
         </div>

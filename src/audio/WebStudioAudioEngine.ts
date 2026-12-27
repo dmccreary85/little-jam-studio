@@ -43,6 +43,11 @@ import type {
   SynthVoice,
 } from '../core/types';
 import { AssetPlayer } from './AssetPlayer';
+import {
+  IosAudioRouteUnlocker,
+  kickWebAudioContextSync,
+  type PreferredAudioSessionMode,
+} from './iosAudioUnlock';
 import { MIC_WAVEFORM_BARS, MicCapture, friendlyMicErrorMessage } from './MicCapture';
 import { MicPitchListener } from './MicPitchListener';
 import { ParrotMixer, getParrotTriggerBeats } from './ParrotMixer';
@@ -243,6 +248,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
   private ctx: AudioContext | null = null;
   private synth: SynthEngine | null = null;
   private readonly assets = new AssetPlayer();
+  private readonly iosAudioRoute = new IosAudioRouteUnlocker();
   private readonly parrotMixer = new ParrotMixer();
   private readonly micCapture = new MicCapture();
   private readonly pitchListener = new MicPitchListener();
@@ -317,6 +323,18 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     return state === 'suspended' || state === 'interrupted';
   }
 
+  private preferredSessionMode(): PreferredAudioSessionMode {
+    return this.micCapture.isCapturing ||
+      this.pitchListener.isListening ||
+      this.snapshot.isWaitingForMicPermission
+      ? 'play-and-record'
+      : 'playback';
+  }
+
+  private syncAudioSessionMode(): void {
+    this.iosAudioRoute.setSessionMode(this.preferredSessionMode());
+  }
+
   private syncUnlockStateFromContext(): void {
     const unlocked = Boolean(this.ctx && this.ctx.state === 'running');
     if (this.snapshot.isUnlocked !== unlocked) {
@@ -342,8 +360,13 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
   }
 
   private ensureContext(): AudioContext | null {
+    // Always assert the preferred iOS audioSession category ('playback' by default so
+    // iPhone/iPad Safari plays audibly even when Silent Mode is on) before touching Web Audio.
+    this.syncAudioSessionMode();
+
     if (this.ctx) {
       if (this.isResumableState(this.ctx)) {
+        kickWebAudioContextSync(this.ctx);
         void this.ctx
           .resume()
           .then(() => this.syncUnlockStateFromContext())
@@ -363,10 +386,17 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       this.synth = new SynthEngine(ctx, ctx.destination);
       ctx.onstatechange = () => {
         if (this.ctx === ctx) {
+          const state = String(ctx.state);
+          if (state === 'interrupted' || state === 'suspended') {
+            this.iosAudioRoute.resetForForeground();
+          } else if (state === 'running') {
+            this.syncAudioSessionMode();
+          }
           this.syncUnlockStateFromContext();
         }
       };
       if (this.isResumableState(ctx)) {
+        kickWebAudioContextSync(ctx);
         void ctx
           .resume()
           .then(() => this.syncUnlockStateFromContext())
@@ -401,10 +431,19 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
   }
 
   async unlock(): Promise<void> {
+    // Synchronously configure iOS AudioSession ('playback') and prime the hardware route
+    // inside the active user gesture BEFORE awaiting any Promise.
+    this.iosAudioRoute.unlockOnGesture(this.preferredSessionMode());
     const ctx = this.ensureContext();
     if (ctx && this.isResumableState(ctx)) {
+      kickWebAudioContextSync(ctx);
       try {
-        await ctx.resume();
+        // Race resume() with a short timeout so transport never deadlocks if a non-activating
+        // touchstart/pointerdown event leaves Safari's resume() promise pending until touchend/click.
+        await Promise.race([
+          ctx.resume().catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, 180)),
+        ]);
       } catch {
         // Browser may require another user gesture
       }
@@ -702,6 +741,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
 
       const loopSec = TOTAL_LOOP_BEATS * this.beatDurationSec(this.passBpm);
       const countInSec = COUNT_IN_BEATS * this.beatDurationSec(this.passBpm);
+      this.iosAudioRoute.setSessionMode('play-and-record');
       try {
         await this.micCapture.start(ctx, {
           maxDurationSec: countInSec + loopSec + 0.6,
@@ -928,6 +968,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
           : this.snapshot.parrotRecordingMode,
       micInputLevel: 0,
     };
+    this.syncAudioSessionMode();
   }
 
   // MARK: - Tuned Sound Sampler ("My Sound")
@@ -977,6 +1018,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       return;
     }
 
+    this.iosAudioRoute.setSessionMode('play-and-record');
     try {
       await this.micCapture.start(ctx, {
         maxDurationSec: clampedMax,
@@ -1002,6 +1044,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
             sampleRecordingProgress: 1,
             micInputLevel: 0,
           };
+          this.syncAudioSessionMode();
           this.emitSnapshot();
         },
       });
@@ -1015,12 +1058,14 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
         micInputLevel: 0,
         customSampleIssue: friendlyMicErrorMessage(err),
       };
+      this.syncAudioSessionMode();
       this.emitSnapshot();
       return;
     }
 
     if (this.customSampleToken !== token) {
       this.micCapture.cancel();
+      this.syncAudioSessionMode();
       return;
     }
 
@@ -1044,6 +1089,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       micInputLevel: 0,
       activeWaveform: Array.from({ length: MIC_WAVEFORM_BARS }, () => 0),
     };
+    this.syncAudioSessionMode();
     this.emitSnapshot();
   }
 
@@ -1062,6 +1108,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       micInputLevel: 0,
       activeWaveform: emptyWave,
     };
+    this.syncAudioSessionMode();
 
     // Validate captured audio
     let peak = 0;
@@ -1268,6 +1315,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       return;
     }
 
+    this.iosAudioRoute.setSessionMode('play-and-record');
     try {
       await this.micCapture.start(ctx, {
         maxDurationSec: maxSec,
@@ -1303,6 +1351,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
         micInputLevel: 0,
         parrotIssue: friendlyMicErrorMessage(err),
       };
+      this.syncAudioSessionMode();
       this.emitSnapshot();
       if (shouldResume) void this.startTransport();
       return;
@@ -1310,6 +1359,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
 
     if (this.parrotQuickToken !== token) {
       this.micCapture.cancel();
+      this.syncAudioSessionMode();
       return;
     }
 
@@ -1377,6 +1427,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       micInputLevel: 0,
       activeWaveform: Array.from({ length: MIC_WAVEFORM_BARS }, () => 0),
     };
+    this.syncAudioSessionMode();
 
     const trimmed = trimQuickVoice(
       captured.samples,
@@ -1455,6 +1506,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       micInputLevel: 0,
       activeWaveform: Array.from({ length: MIC_WAVEFORM_BARS }, () => 0),
     };
+    this.syncAudioSessionMode();
     this.emitSnapshot();
     if (shouldResume) void this.startTransport();
   }
@@ -1521,11 +1573,14 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
   ): Promise<void> {
     await this.unlock();
     const ctx = this.ensureContext();
+    this.iosAudioRoute.setSessionMode('play-and-record');
     await this.pitchListener.start(ctx, onPitch, onStatusChange);
+    this.syncAudioSessionMode();
   }
 
   stopMicPitchListener(): void {
     this.pitchListener.stop();
+    this.syncAudioSessionMode();
   }
 
   // MARK: - Lookahead 4-Bar Web Audio Scheduler
@@ -1865,6 +1920,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     this.pitchListener.stop();
     this.parrotMixer.clear();
     this.assets.dispose();
+    this.iosAudioRoute.dispose();
     this.listeners.clear();
     this.beatListeners.clear();
     this.levelListeners.clear();

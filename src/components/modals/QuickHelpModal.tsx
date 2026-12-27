@@ -56,10 +56,12 @@ export function QuickHelpModal() {
 
     if (ctxState === 'suspended' || ctxState === 'interrupted') {
       setSoundStatus(
-        'Tap Test Sound one more time to wake audio, and check Silent Mode on your device.'
+        'Tap Test Sound one more time to wake audio, and check your phone volume or Bluetooth speakers.'
       );
     } else {
-      setSoundStatus('Chime played! If you heard 3 bright notes, sound is ready.');
+      setSoundStatus(
+        'Chime played! Sound is ready (works even with iPhone Silent Mode on).'
+      );
     }
   };
 
@@ -167,8 +169,9 @@ export function QuickHelpModal() {
                     lineHeight: 1.4,
                   }}
                 >
-                  No sound? Check that Silent Mode is off on the side of your
-                  device &amp; turn volume up.
+                  No sound? Turn up media volume and check Bluetooth devices.
+                  Little Jam Studio automatically plays through iPhone Silent
+                  Mode in Safari.
                 </p>
               </div>
 

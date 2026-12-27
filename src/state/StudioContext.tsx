@@ -1047,17 +1047,27 @@ export function StudioProvider({
     };
   }, [applyProject, audioEngine, commitParrotTake, pushUndo, showToast]);
 
-  // Hardened iPad/iOS Web Audio unlock: keeps listening across gesture types until AudioContext is genuinely 'running',
-  // and re-arms after lock screen / Siri / app switch via visibilitychange.
+  // Hardened iPhone/iPad Safari Web Audio unlock:
+  // - Captures gestures on window so nested preventDefault()/stopPropagation() never blocks unlock
+  // - Never deadlocks if an early pointerdown/touchstart leaves ctx.resume() pending until touchend/click
+  // - Re-arms automatically after lock screen, phone call, Siri, or tab switch (including iOS 'interrupted')
   useEffect(() => {
-    let unlocking = false;
     const gestureEvents = [
+      'touchstart',
+      'touchend',
       'pointerdown',
       'pointerup',
-      'touchend',
       'click',
       'keydown',
     ] as const;
+    const activatingEvents = new Set<string>([
+      'touchend',
+      'pointerup',
+      'click',
+      'keydown',
+    ]);
+    let listenersAttached = false;
+    let primedInActivatingGesture = false;
 
     const isRunning = () => {
       if (typeof audioEngine.getAudioContextState === 'function') {
@@ -1067,55 +1077,84 @@ export function StudioProvider({
     };
 
     const detachGestureListeners = () => {
+      if (!listenersAttached) return;
+      listenersAttached = false;
       for (const ev of gestureEvents) {
-        window.removeEventListener(ev, tryUnlock);
+        window.removeEventListener(ev, tryUnlock, true);
       }
     };
 
     const attachGestureListeners = () => {
+      if (listenersAttached) return;
+      listenersAttached = true;
       for (const ev of gestureEvents) {
-        window.addEventListener(ev, tryUnlock, { passive: true });
+        window.addEventListener(ev, tryUnlock, { capture: true, passive: true });
       }
     };
 
-    const tryUnlock = () => {
-      if (isRunning()) {
+    const tryUnlock = (event?: Event) => {
+      const isActivating = Boolean(event && activatingEvents.has(event.type));
+      if (isRunning() && primedInActivatingGesture) {
         unlockedRef.current = true;
         detachGestureListeners();
         return;
       }
-      if (unlocking) return;
-      unlocking = true;
+
       void audioEngine
         .unlock()
         .then(() => {
           if (isRunning()) {
             unlockedRef.current = true;
-            detachGestureListeners();
+            if (isActivating) {
+              primedInActivatingGesture = true;
+              detachGestureListeners();
+            }
           } else {
             unlockedRef.current = false;
           }
         })
         .catch(() => {
           unlockedRef.current = false;
-        })
-        .finally(() => {
-          unlocking = false;
         });
     };
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && !isRunning()) {
+    const rearmIfNeeded = () => {
+      if (!isRunning()) {
         unlockedRef.current = false;
+        primedInActivatingGesture = false;
         attachGestureListeners();
       }
     };
 
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        primedInActivatingGesture = false;
+        attachGestureListeners();
+      }
+    };
+
+    const onPageShow = () => {
+      primedInActivatingGesture = false;
+      attachGestureListeners();
+    };
+
+    const unsubUnlockWatch = audioEngine.subscribe((snap) => {
+      if (!snap.isUnlocked) {
+        primedInActivatingGesture = false;
+        attachGestureListeners();
+      }
+    });
+
     attachGestureListeners();
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', rearmIfNeeded);
     return () => {
       detachGestureListeners();
+      unsubUnlockWatch();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', rearmIfNeeded);
     };
   }, [audioEngine]);
 

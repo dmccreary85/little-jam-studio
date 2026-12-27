@@ -289,4 +289,88 @@ describe('PracticeHubView', () => {
     expect(screen.getByText(/Deleted “Rainbow Rocket”/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Undo/i })).toBeTruthy();
   });
+
+  it('copies an AI song prompt and loads a fenced AI JSON reply inside AI & Import tab', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const origClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      'clipboard'
+    );
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const engine = createMockAudioEngine();
+      render(<PracticeHubView vibe="showtime" audioEngine={engine} />);
+
+      await act(async () => {
+        fireEvent.click(screen.getByText(/Song Coach · 16 Songs/i));
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Add Song/i }));
+      fireEvent.click(screen.getByRole('tab', { name: /AI & Import/i }));
+
+      fireEvent.change(screen.getByLabelText(/Song to ask your AI for/i), {
+        target: { value: 'Bluey Theme' },
+      });
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole('button', { name: /Copy AI Prompt/i })
+        );
+      });
+
+      expect(writeText).toHaveBeenCalledTimes(1);
+      const copiedPrompt = writeText.mock.calls[0][0] as string;
+      expect(copiedPrompt).toContain('"Bluey Theme"');
+      expect(copiedPrompt).toContain('MIDI 60 (C4) through 72 (C5)');
+      expect(copiedPrompt).toContain('"midiNote"');
+
+      // Paste a realistic AI reply with prose + ```json markdown fences
+      const aiReply = [
+        'Here is your kid-friendly Bluey Theme for Little Jam Studio!',
+        '```json',
+        JSON.stringify({
+          title: 'Bluey Theme',
+          emoji: '🐶',
+          difficulty: 'groovy',
+          baseBpm: 112,
+          bandMate: 'dinoDrummer',
+          notes: [
+            { id: 0, midiNote: 64, startBeat: 0, durationBeats: 1, lyric: 'Mum!', finger: 3 },
+            { id: 1, midiNote: 67, startBeat: 1, durationBeats: 1, lyric: 'Dad!', finger: 5 },
+            { id: 2, midiNote: 69, startBeat: 2, durationBeats: 1, lyric: 'Bin-', finger: 4 },
+            { id: 3, midiNote: 72, startBeat: 3, durationBeats: 2, lyric: 'go!', finger: 5 },
+          ],
+        }),
+        '```',
+      ].join('\n');
+
+      fireEvent.change(
+        screen.getByLabelText(/Paste AI Reply \(JSON or Quick Notes\)/i),
+        { target: { value: aiReply } }
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: /Load Pasted Song/i })
+      );
+
+      expect(screen.getByText(/Loaded "Bluey Theme"/i)).toBeTruthy();
+      expect(screen.getByText(/4 notes · 5 beats/i)).toBeTruthy();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Save & Play/i }));
+      });
+
+      expect(
+        screen.getByRole('option', { name: /Bluey Theme/i })
+      ).toBeTruthy();
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, 'clipboard', origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+    }
+  });
 });

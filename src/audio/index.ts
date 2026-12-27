@@ -48,6 +48,15 @@ export { MicCapture, friendlyMicErrorMessage, normalizeMicRms } from './MicCaptu
 export { MicPitchListener } from './MicPitchListener';
 export { AssetPlayer } from './AssetPlayer';
 export { bounceSongToWav, drumGrooveVelocity } from './SongBouncer';
+export {
+  IosAudioRouteUnlocker,
+  getSilentWavDataUri,
+  hasNavigatorAudioSession,
+  isIOSLikeDevice,
+  kickWebAudioContextSync,
+  setPreferredAudioSession,
+  type PreferredAudioSessionMode,
+} from './iosAudioUnlock';
 
 /**
  * Factory creating the full client-side Web Audio API studio engine.

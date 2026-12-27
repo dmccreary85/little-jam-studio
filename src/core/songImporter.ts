@@ -689,11 +689,49 @@ function makeFreshCustomSongId(): string {
   return `custom-song-${Date.now()}-${rand}`;
 }
 
+function extractJsonCandidate(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Prefer JSON inside a ```json ... ``` or ``` ... ``` fenced block if present
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const searchSpace = fenceMatch ? fenceMatch[1].trim() : trimmed;
+
+  const firstBrace = searchSpace.indexOf('{');
+  const lastBrace = searchSpace.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace <= firstBrace) {
+    return null;
+  }
+  return searchSpace.slice(firstBrace, lastBrace + 1);
+}
+
+function resolveJsonNoteMidi(rec: Record<string, unknown>): number | null {
+  if (typeof rec.midiNote === 'number' && Number.isFinite(rec.midiNote)) {
+    return foldMidiToPracticeRange(rec.midiNote);
+  }
+  const stringCandidate =
+    typeof rec.midiNote === 'string'
+      ? rec.midiNote
+      : typeof rec.note === 'string'
+        ? rec.note
+        : null;
+  if (stringCandidate) {
+    const parsed = parseNoteTextToSongNotes(stringCandidate);
+    if (parsed.notes.length > 0) {
+      return parsed.notes[0].midiNote;
+    }
+  }
+  return null;
+}
+
 export function parsePracticeSongJson(raw: string): PracticeSong | null {
   if (typeof raw !== 'string' || raw.trim().length === 0) return null;
+  const candidateJson = extractJsonCandidate(raw);
+  if (!candidateJson) return null;
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(candidateJson);
   } catch {
     return null;
   }
@@ -719,12 +757,12 @@ export function parsePracticeSongJson(raw: string): PracticeSong | null {
   for (const item of candidate.notes) {
     if (!item || typeof item !== 'object') continue;
     const rec = item as Record<string, unknown>;
-    if (typeof rec.midiNote !== 'number' || !Number.isFinite(rec.midiNote)) {
+    const midiNote = resolveJsonNoteMidi(rec);
+    if (midiNote === null) {
       continue;
     }
     if (normalizedNotes.length >= MAX_IMPORTED_NOTES) break;
 
-    const midiNote = foldMidiToPracticeRange(rec.midiNote);
     const startBeat =
       typeof rec.startBeat === 'number' && Number.isFinite(rec.startBeat)
         ? Math.max(0, Math.round(rec.startBeat * 4) / 4)
@@ -804,5 +842,99 @@ export function parsePracticeSongJson(raw: string): PracticeSong | null {
     notes: normalizedNotes,
     totalBeats: computeTotalBeats(normalizedNotes),
     isCustom: true,
+  };
+}
+
+// MARK: - Copyable AI Song Prompt & Smart Paste Importer
+
+/**
+ * Generates a ready-to-paste prompt for ChatGPT, Gemini, Claude, or any AI agent
+ * to arrange any requested song in Little Jam Studio's exact Song Coach JSON format.
+ */
+export function buildAiSongPrompt(songRequest?: string): string {
+  const cleanRequest = (songRequest ?? '').trim();
+  const targetSong =
+    cleanRequest.length > 0 ? `"${cleanRequest}"` : '"[SONG NAME HERE]"';
+
+  return [
+    `Create a kid-friendly piano melody for ${targetSong} formatted for the Little Jam Studio app (Song Coach).`,
+    '',
+    'Return ONLY a single valid JSON object matching this exact schema (no extra commentary):',
+    '{',
+    '  "title": "Song Title",',
+    '  "emoji": "🎵",',
+    '  "difficulty": "starter",',
+    '  "baseBpm": 96,',
+    '  "bandMate": "synthUnicorn",',
+    '  "notes": [',
+    '    { "id": 0, "midiNote": 60, "startBeat": 0, "durationBeats": 1, "lyric": "Twin-", "finger": 1 },',
+    '    { "id": 1, "midiNote": 67, "startBeat": 1, "durationBeats": 1, "lyric": "kle", "finger": 5 }',
+    '  ]',
+    '}',
+    '',
+    'Rules to make it play great for kids (ages 4 to 8):',
+    '1. Playable keyboard range is ONLY MIDI 60 (C4) through 72 (C5):',
+    '   C4=60, C#4=61, D4=62, Eb4=63, E4=64, F4=65, F#4=66, G4=67, Ab4=68, A4=69, Bb4=70, B4=71, C5=72.',
+    '2. Transpose the melody into C major (or F / G major) so the recognisable tune fits cleanly inside 60..72 using mostly white keys.',
+    '3. Single-note melody only (one note at a time; strictly increasing startBeat). Start at startBeat 0.',
+    '4. Quantize startBeat and durationBeats to 0.25-beat steps (0.5 = eighth, 1 = quarter, 1.5 = dotted quarter, 2 = half, 4 = whole). Leave a gap in startBeat for musical rests.',
+    '5. Keep total length between 16 and 64 notes (hard max 128) covering the main recognisable verse/chorus.',
+    '6. Include a short sing-along syllable or word in "lyric" for each note (or "" if instrumental).',
+    '7. Right-hand "finger" is 1..5 (1=C4, 2=D4, 3=E4, 4=F4, 5=G4..C5).',
+    '8. "difficulty" must be "starter", "groovy", or "superstar"; "bandMate" must be "dinoDrummer", "bassBear", "synthUnicorn", or "sillyParrot"; "baseBpm" between 70 and 130.',
+  ].join('\n');
+}
+
+export type ImportedPastedSongResult =
+  | { kind: 'json'; song: PracticeSong }
+  | {
+      kind: 'quickNotes';
+      notes: PracticeSongNote[];
+      totalBeats: number;
+      warnings: string[];
+    }
+  | { kind: 'error'; error: string };
+
+/**
+ * Parses pasted output from any AI assistant (raw JSON, ```json fenced JSON,
+ * JSON surrounded by prose) or plain Quick Notes shorthand (`C D E C | E F G2`).
+ */
+export function parseImportedSongText(raw: string): ImportedPastedSongResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return {
+      kind: 'error',
+      error: 'Paste the JSON or notes from your AI assistant first.',
+    };
+  }
+
+  const jsonSong = parsePracticeSongJson(trimmed);
+  if (jsonSong) {
+    return { kind: 'json', song: jsonSong };
+  }
+
+  // If it clearly looks like malformed JSON, give a targeted hint instead of trying note shorthand
+  if (trimmed.includes('{') && trimmed.includes('"notes"')) {
+    return {
+      kind: 'error',
+      error:
+        'That looks like incomplete JSON — make sure you copied the full { ... } reply from your AI.',
+    };
+  }
+
+  const parsedNotes = parseNoteTextToSongNotes(trimmed);
+  if (parsedNotes.notes.length > 0) {
+    return {
+      kind: 'quickNotes',
+      notes: parsedNotes.notes,
+      totalBeats: parsedNotes.totalBeats,
+      warnings: parsedNotes.warnings,
+    };
+  }
+
+  return {
+    kind: 'error',
+    error:
+      'Could not find a Little Jam song JSON or note list in that text. Copy the prompt above into your AI and paste its full JSON reply here.',
   };
 }

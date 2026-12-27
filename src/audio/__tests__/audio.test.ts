@@ -26,9 +26,12 @@ import {
   extractWaveformPeaks,
   getParrotFxRate,
   getParrotTriggerBeats,
+  getSilentWavDataUri,
+  kickWebAudioContextSync,
   parseWavPcm,
   scheduleMelodicNote,
   scheduleParrotClipNode,
+  setPreferredAudioSession,
   sliceFloat32,
   triggerDrum,
   type MelodicPatch,
@@ -1059,6 +1062,99 @@ describe('WebStudioAudioEngine — P0 Count-In Snap, Unlock Recovery, Mic Permis
 
       player.dispose();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('sets navigator.audioSession.type to playback on unlock (bypassing iPhone Silent Mode) and restores playback after mic capture', async () => {
+    const fakeSession = { type: 'auto' as string };
+    const origAudioSession = Object.getOwnPropertyDescriptor(
+      navigator,
+      'audioSession'
+    );
+    const origMediaDevices = Object.getOwnPropertyDescriptor(
+      navigator,
+      'mediaDevices'
+    );
+
+    Object.defineProperty(navigator, 'audioSession', {
+      configurable: true,
+      value: fakeSession,
+    });
+
+    const { ctx } = createMockAudioContext(48000);
+    const liveMockCtx = {
+      ...(ctx as unknown as Record<string, unknown>),
+      state: 'suspended',
+      onstatechange: null as (() => void) | null,
+      resume: vi.fn(async function (this: { state: string }) {
+        this.state = 'running';
+      }),
+      close: vi.fn(async () => {}),
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createScriptProcessor: () => ({
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        onaudioprocess: null,
+      }),
+    };
+    const FakeAudioContext = vi.fn(function () {
+      return liveMockCtx;
+    });
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+
+    const stopTrack = vi.fn();
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn(async () => ({
+          getTracks: () => [{ stop: stopTrack }],
+        })),
+      },
+    });
+
+    try {
+      const engine = new WebStudioAudioEngine();
+      await engine.unlock();
+      expect(fakeSession.type).toBe('playback');
+      expect(engine.getAudioContextState()).toBe('running');
+
+      // Starting mic recording switches cleanly to play-and-record
+      await engine.startParrotRecording({ mode: 'quick', maxSeconds: 4 });
+      expect(fakeSession.type).toBe('play-and-record');
+
+      // Cancelling mic recording switches immediately back to playback
+      engine.cancelParrotRecording({ resumePlayback: false });
+      expect(fakeSession.type).toBe('playback');
+
+      // Silent WAV data URI is valid RIFF PCM silence
+      const dataUri = getSilentWavDataUri();
+      expect(dataUri.startsWith('data:audio/wav;base64,')).toBe(true);
+      const bin = atob(dataUri.split(',')[1]);
+      const rawBytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        rawBytes[i] = bin.charCodeAt(i);
+      }
+      const parsedSilent = parseWavPcm(rawBytes.buffer);
+      expect(parsedSilent).not.toBeNull();
+      expect(parsedSilent!.channels[0].length).toBeGreaterThan(100);
+
+      // Helper direct checks
+      expect(setPreferredAudioSession('playback')).toBe(true);
+      expect(() =>
+        kickWebAudioContextSync(ctx as unknown as AudioContext)
+      ).not.toThrow();
+
+      engine.dispose();
+    } finally {
+      if (origAudioSession) {
+        Object.defineProperty(navigator, 'audioSession', origAudioSession);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).audioSession;
+      }
+      if (origMediaDevices) {
+        Object.defineProperty(navigator, 'mediaDevices', origMediaDevices);
+      }
       vi.unstubAllGlobals();
     }
   });
