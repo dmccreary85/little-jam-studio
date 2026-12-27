@@ -18,7 +18,7 @@ A kid-friendly, browser-based music studio, rainbow keyboard, and piano practice
 - **Free Play 6-Layer Looper:** Play a one-octave or two-octave rainbow keyboard with six instruments (Keytar, Piano, Space, Kalimba, Bass, and My Sound). Open the **Modes & FX** drawer for Auto-Chord, Rainbow Arp, octave shifts, Sustain, Bounce Echo, a built-in Groove Companion beat, and optional microphone piano listening. Stack up to six loop layers on the 4-bar piano roll and send them straight into Band Studio with each layer's original voice intact.
 - **Practice Hub:** Four friendly learning modes designed for young players:
   - **Song Coach (16 Built-In Songs + Custom Song Maker):** Sixteen public-domain melodies sorted across Starter, Groovy, and Superstar levels (*Twinkle Twinkle Little Star*, *Hot Cross Buns*, *Mary Had a Little Lamb*, *Frère Jacques*, *London Bridge*, *Wheels on the Bus*, *Baa, Baa, Black Sheep*, *Ode to Joy*, *Old MacDonald*, *Row, Row, Row Your Boat*, *Itsy Bitsy Spider*, *If You're Happy & You Know It*, *Yankee Doodle*, *Happy Birthday*, *Jingle Bells*, and *When the Saints Go Marching In*) with colour-matched falling notes, lyrics, optional finger numbers (1 to 5), **Wait for Me** or **Keep Going** pacing, difficulty filter pills, and adjustable speed (`0.6x` to `1.2x`).
-  - **Unlimited Custom Songs & MIDI/JSON Importer:** Tap **Add Song** inside Song Coach to create your own practice songs in three ways: **Tap Keys** directly on the rainbow keyboard with live note pills and lyrics, type or paste **Quick Notes** (`C D E C | E F G2`) with one-tap examples, or **Import File** from Standard MIDI (`.mid`/`.midi`) melodies or exported Little Jam Studio `.json` files. Custom songs save locally in IndexedDB with edit, export, and undoable delete controls.
+  - **Unlimited Custom Songs, AI Prompt & MIDI/JSON Importer:** Tap **Add Song** inside Song Coach to create your own practice songs in three ways: **Tap Keys** directly on the rainbow keyboard with live note pills and lyrics, type or paste **Quick Notes** (`C D E C | E F G2`) with one-tap examples, or open **AI & Import** to copy a ready-made prompt for Gemini, ChatGPT, or Claude (and paste the JSON reply straight back in) or load Standard MIDI (`.mid`/`.midi`) and exported Little Jam Studio `.json` files. Custom songs save locally in IndexedDB with edit, export, and undoable delete controls.
   - **Copy the Parrot:** A call-and-response ear game across Starter, Groovy, and Superstar levels with zero harsh error buzzers.
   - **Keyboard Explorer:** Four hands-on lessons covering black-key landmarks, high and low pitch, rhythm, and chords.
   - **Producer Lab:** Six guided studio missions that launch straight into Band Studio.
@@ -37,7 +37,7 @@ Little Jam Studio is built so parents can hand over an iPad or phone without wor
 
 ## Quick Start
 
-Requires Node.js 20 or newer.
+Requires Node.js 20.19+ or 22+.
 
 ```bash
 npm ci
@@ -66,7 +66,7 @@ Because Little Jam Studio builds to a plain static site in `dist/`, you can host
 ## iPad & iPhone Tips
 
 - **Add to Home Screen:** Open the app in Safari, tap **Share**, and choose **Add to Home Screen** for a full-screen, distraction-free studio.
-- **No sound on iPad or iPhone?** Web Audio in Safari respects the hardware Silent Mode switch. Flip Silent Mode off on the side of the device (or in Control Centre), turn the media volume up, and tap the yellow **`?`** button in the top bar to run the built-in **Test Sound** chime.
+- **Audio on iPhone & iPad:** Little Jam Studio configures Safari's `playback` audio session automatically so sound plays even when Silent Mode is switched on. If you still do not hear sound, turn media volume up, check Bluetooth speakers, and tap the yellow **`?`** button in the top bar to run the built-in **Test Sound** chime.
 
 ## Architecture & License
 
