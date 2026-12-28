@@ -15,7 +15,6 @@ export function TopTransportBar() {
     audioSnapshot,
     onboarding,
     togglePlayback,
-    toggleMetronomeAction,
     setBpm,
     setVibe,
     newBlankSong,
@@ -30,8 +29,7 @@ export function TopTransportBar() {
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
   const isCompactWidth = viewportWidth <= 720;
-  const useCompactVibe =
-    viewportWidth <= 1180 || (studioTier === 'pro' && viewportWidth <= 1360);
+  const useCompactVibe = viewportWidth <= 1480;
 
   const supportsFullscreen =
     typeof document !== 'undefined' &&
@@ -278,27 +276,6 @@ export function TopTransportBar() {
     );
   };
 
-  const renderMetronomeButton = () => {
-    if (studioTier !== 'pro' || activeTab !== 'studio') return null;
-    const enabled = Boolean(project.metronomeEnabled);
-    return (
-      <button
-        type="button"
-        onClick={toggleMetronomeAction}
-        className={`chunky-btn transport-metronome-btn ${
-          enabled ? 'is-metronome-on' : ''
-        }`}
-        aria-pressed={enabled}
-        aria-label="Metronome click"
-        title={enabled ? 'Metronome Click: ON' : 'Metronome Click: OFF'}
-      >
-        <span aria-hidden="true">🥁</span>
-        <span>Click</span>
-        <span className="transport-metronome-dot" aria-hidden="true" />
-      </button>
-    );
-  };
-
   const renderVibeToggle = (iconOnly: boolean) => {
     const options: Array<{ id: BandVibe; emoji: string; label: string }> = [
       { id: 'showtime', emoji: '🎭', label: 'Showtime' },
@@ -387,7 +364,6 @@ export function TopTransportBar() {
               <div className="transport-row-mobile transport-row-mobile--wrap">
                 <div className="transport-group">
                   {renderPlayButton()}
-                  {renderMetronomeButton()}
                   {renderBpmStepper()}
                   {renderSaveButton()}
                 </div>
@@ -423,7 +399,6 @@ export function TopTransportBar() {
                 {renderNewButton()}
                 {renderSongsButton()}
                 {renderPlayButton()}
-                {renderMetronomeButton()}
                 {renderBpmStepper()}
                 {renderSaveButton()}
               </div>

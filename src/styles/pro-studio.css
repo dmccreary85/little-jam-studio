@@ -61,10 +61,10 @@
   transform: scale(1.1);
 }
 
-/* Medium desktop / iPad (721px–1360px): keep 1 clean row down to 1040px, wrap gracefully below */
-@media (max-width: 1360px) and (min-width: 721px) {
+/* Medium desktop / iPad (721px–1180px): keep 1 airy row on 1024px–1180px iPads */
+@media (max-width: 1180px) and (min-width: 721px) {
   .transport-bar {
-    gap: 5px;
+    gap: 6px 8px;
   }
 
   .transport-bar .transport-group {
@@ -72,30 +72,30 @@
   }
 
   .transport-bar .chunky-btn {
-    padding: 0 8px;
-    font-size: 0.8rem;
-    height: 40px;
+    padding: 0 9px;
+    font-size: 0.82rem;
+    height: 41px;
   }
 
   .transport-bar .chunky-pill-group {
-    height: 40px;
+    height: 41px;
   }
 
   .transport-bar .chunky-seg-btn {
-    padding: 0 7px;
-    font-size: 0.77rem;
+    padding: 0 8px;
+    font-size: 0.79rem;
   }
 
   .transport-bar .bpm-stepper {
-    height: 40px;
-    padding: 0 4px;
-    gap: 2px;
+    height: 41px;
+    padding: 0 5px;
+    gap: 3px;
   }
 
   .transport-bar .bpm-step-btn {
-    min-width: 34px;
-    padding: 0 4px;
-    font-size: 0.7rem;
+    min-width: 36px;
+    padding: 0 5px;
+    font-size: 0.72rem;
   }
 
   .transport-bar .bpm-readout {
@@ -103,28 +103,119 @@
   }
 
   .transport-bar .transport-play-btn {
-    min-width: 72px;
-    height: 40px;
-    font-size: 0.85rem;
+    min-width: 78px;
+    height: 41px;
+    font-size: 0.88rem;
   }
 
   .transport-bar .transport-icon-btn {
-    width: 38px;
-    height: 40px;
+    width: 40px;
+    height: 41px;
     padding: 0;
-  }
-
-  .transport-bar .transport-metronome-btn {
-    height: 40px;
-    padding: 0 7px;
   }
 }
 
-@media (max-width: 1040px) and (min-width: 721px) {
+/* 10-inch iPad landscape (960px–1080px): keep top bar & console bar cleanly single-row */
+@media (max-width: 1080px) and (min-width: 900px) {
   .transport-bar {
-    flex-wrap: wrap;
-    row-gap: 6px;
-    column-gap: 6px;
+    gap: 5px;
+  }
+
+  .transport-bar .transport-group {
+    gap: 4px;
+  }
+
+  .transport-bar .chunky-btn {
+    padding: 0 7px;
+    font-size: 0.76rem;
+    height: 38px;
+  }
+
+  .transport-bar .chunky-pill-group {
+    height: 38px;
+  }
+
+  .transport-bar .chunky-seg-btn {
+    padding: 0 6px;
+    font-size: 0.74rem;
+  }
+
+  .transport-bar .bpm-stepper {
+    height: 38px;
+    padding: 0 4px;
+    gap: 2px;
+  }
+
+  .transport-bar .bpm-step-btn {
+    min-width: 32px;
+    padding: 0 4px;
+    font-size: 0.68rem;
+  }
+
+  .transport-bar .transport-play-btn {
+    min-width: 70px;
+    height: 38px;
+    font-size: 0.82rem;
+  }
+
+  .transport-bar .transport-icon-btn {
+    width: 36px;
+    height: 38px;
+  }
+
+  .pro-console-bar {
+    padding: 5px 6px;
+    gap: 5px;
+  }
+
+  .pro-console-bar__left,
+  .pro-console-bar__right {
+    gap: 5px;
+  }
+
+  .pro-title-pill {
+    max-width: 112px;
+    padding: 3px 8px;
+    font-size: 0.78rem;
+  }
+
+  .pro-seg-btn {
+    padding: 0 7px;
+    font-size: 0.73rem;
+  }
+
+  .pro-mini-btn {
+    padding: 0 7px;
+    font-size: 0.73rem;
+  }
+
+  .pro-viz-canvas {
+    width: 96px;
+  }
+}
+
+/* Give tall iPad Pro / desktop screens extra calm vertical breathing room */
+@media (min-height: 900px) and (min-width: 1024px) {
+  .studio-root[data-tier='pro'] .studio-view {
+    gap: 12px;
+  }
+
+  .studio-root[data-tier='pro'] .pro-stage {
+    padding: 11px 13px 12px;
+    gap: 9px;
+  }
+
+  .studio-root[data-tier='pro'] .pro-daw-grid,
+  .studio-root[data-tier='pro'] .pro-tracks-list {
+    gap: 6px;
+  }
+
+  .studio-root[data-tier='pro'] .pro-track-row {
+    padding: 5px 6px 5px 7px;
+  }
+
+  .studio-root[data-tier='pro'] .pro-lane {
+    min-height: 48px;
   }
 }
 
@@ -461,6 +552,36 @@
 .pro-mini-btn--chain.is-active {
   background: linear-gradient(135deg, #34D399 0%, #38BDF8 100%);
   color: #0F172A;
+}
+
+.pro-mini-btn--click {
+  background: var(--pro-pill-bg);
+  color: var(--pro-console-fg);
+}
+
+.pro-mini-btn--click.is-active {
+  background: #38BDF8;
+  color: #0F172A;
+}
+
+.pro-click-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.3);
+  border: 1.5px solid var(--ink);
+  flex-shrink: 0;
+  transition: background 0.14s ease, transform 0.14s ease;
+}
+
+.studio-root[data-vibe='cozyCraft'] .pro-click-dot {
+  background: rgba(45, 36, 30, 0.25);
+}
+
+.pro-mini-btn--click.is-active .pro-click-dot {
+  background: #FEF08A;
+  box-shadow: 0 0 6px rgba(254, 240, 138, 0.9);
+  transform: scale(1.1);
 }
 
 /* --------------------------------------------------------------------------

@@ -425,6 +425,7 @@ export function ProStudioStage() {
     switchSectionAction,
     duplicateAToBAction,
     toggleSectionChainAction,
+    toggleMetronomeAction,
     openTrackEditor,
   } = useStudio();
 
@@ -762,6 +763,25 @@ export function ProStudioStage() {
             >
               <span aria-hidden="true">🔁</span>
               <span>A→B Chain</span>
+            </button>
+
+            <button
+              type="button"
+              className={`pro-mini-btn pro-mini-btn--click ${
+                project.metronomeEnabled ? 'is-active' : ''
+              }`}
+              aria-pressed={Boolean(project.metronomeEnabled)}
+              aria-label="Metronome click"
+              onClick={toggleMetronomeAction}
+              title={
+                project.metronomeEnabled
+                  ? 'Metronome Click: ON'
+                  : 'Metronome Click: OFF'
+              }
+            >
+              <span aria-hidden="true">🥁</span>
+              <span>Click</span>
+              <span className="pro-click-dot" aria-hidden="true" />
             </button>
           </div>
 
