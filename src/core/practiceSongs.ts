@@ -21,10 +21,16 @@ export const SongDifficultyMeta: Record<
 // MARK: - MIDI Constants (C4–C5)
 
 const C4 = 60;
+const Cs4 = 61;
+const Db4 = 61;
 const D4 = 62;
+const Eb4 = 63;
 const E4 = 64;
 const F4 = 65;
+const Fs4 = 66;
 const G4 = 67;
+const Gs4 = 68;
+const Ab4 = 68;
 const A4 = 69;
 const Bb4 = 70;
 const B4 = 71;
@@ -753,8 +759,471 @@ export const PRACTICE_SONGS: readonly PracticeSong[] = [
   whenTheSaints,
 ];
 
+// MARK: - 8 Pro Challenge Classics (Ages 7–10, Public Domain, C4–C5)
+
+export const furElise: PracticeSong = makeSong(
+  {
+    id: 'fur-elise',
+    title: 'Für Elise (Theme)',
+    subtitle: 'Beethoven’s iconic classical turn in F minor',
+    emoji: '🎹',
+    difficulty: 'superstar',
+    baseBpm: 96,
+    bandMate: 'synthUnicorn',
+    proPack: true,
+  },
+  [
+    // Phrase 1: exact Beethoven semitone intervals transposed to F minor (C5..C4)
+    [C5, 0.5, 'Da-', 5],
+    [B4, 0.5, 'da', 4],
+    [C5, 0.5, 'da-', 5],
+    [B4, 0.5, 'da', 4],
+    [C5, 0.5, 'da', 5],
+    [G4, 0.5, 'di', 2],
+    [Bb4, 0.5, 'da', 4],
+    [Ab4, 0.5, 'da', 3],
+    [F4, 1.5, 'da...', 1],
+    // Phrase 2: F minor arpeggio to dominant G
+    [C4, 0.5, 'rise', 1],
+    [F4, 0.5, 'up', 2],
+    [Ab4, 0.5, 'high', 4],
+    [G4, 1.5, 'now...', 3],
+    // Phrase 3: C major leading-tone lift to Ab
+    [C4, 0.5, 'soft', 1],
+    [E4, 0.5, 'and', 2],
+    [G4, 0.5, 'bright', 3],
+    [Ab4, 1.5, 'sing...', 4],
+    // Pickup & Phrase 4 reprise
+    [C4, 0.5, 'and', 1],
+    [C5, 0.5, 'Da-', 5],
+    [B4, 0.5, 'da', 4],
+    [C5, 0.5, 'da-', 5],
+    [B4, 0.5, 'da', 4],
+    [C5, 0.5, 'da', 5],
+    [G4, 0.5, 'di', 2],
+    [Bb4, 0.5, 'da', 4],
+    [Ab4, 0.5, 'da', 3],
+    [F4, 1.5, 'da...', 1],
+    // Phrase 5: F minor answer
+    [C4, 0.5, 'rise', 1],
+    [F4, 0.5, 'up', 2],
+    [Ab4, 0.5, 'high', 4],
+    [G4, 1.5, 'now...', 3],
+    // Cadence home to F4
+    [C4, 0.5, 'home', 1],
+    [Ab4, 0.5, 'to', 4],
+    [G4, 0.5, 'rest', 3],
+    [F4, 2.0, 'fine!', 2],
+  ]
+);
+
+export const mountainKing: PracticeSong = makeSong(
+  {
+    id: 'mountain-king',
+    title: 'Hall of the Mountain King',
+    subtitle: 'Sneaky Grieg crescendo in C minor',
+    emoji: '🏔️',
+    difficulty: 'superstar',
+    baseBpm: 112,
+    bandMate: 'dinoDrummer',
+    proPack: true,
+  },
+  [
+    // Bar 1: iconic C-minor tiptoe motif
+    [C4, 0.5, 'Tip-', 1],
+    [D4, 0.5, 'toe', 2],
+    [Eb4, 0.5, 'in', 3],
+    [F4, 0.5, 'the', 4],
+    [G4, 0.5, 'cave,', 5],
+    [Eb4, 0.5, 'sneak', 3],
+    [G4, 1.0, 'by!', 5],
+    // Bar 2: descending chromatic tritone cells
+    [Fs4, 0.5, 'Watch', 4],
+    [D4, 0.5, 'out', 2],
+    [Fs4, 1.0, 'low!', 4],
+    [F4, 0.5, 'Qui-', 4],
+    [Db4, 0.5, 'et', 1],
+    [F4, 1.0, 'now!', 4],
+    // Bar 3–4: climb to High C and sweep down
+    [C4, 0.5, 'Tip-', 1],
+    [D4, 0.5, 'toe', 2],
+    [Eb4, 0.5, 'up', 3],
+    [F4, 0.5, 'the', 4],
+    [G4, 0.5, 'hall', 4],
+    [Eb4, 0.5, 'so', 2],
+    [G4, 0.5, 'high', 3],
+    [C5, 0.5, 'now!', 5],
+    [Bb4, 0.5, 'Run', 4],
+    [G4, 0.5, 'back', 3],
+    [Eb4, 0.5, 'down', 2],
+    [G4, 0.5, 'the', 3],
+    [Bb4, 2.0, 'hall!', 4],
+    // Bar 5–6: dramatic finale sprint home to C4
+    [C4, 0.5, 'Fast-', 1],
+    [D4, 0.5, 'er', 2],
+    [Eb4, 0.5, 'through', 3],
+    [F4, 0.5, 'the', 4],
+    [G4, 0.5, 'hall', 4],
+    [Eb4, 0.5, 'we', 2],
+    [G4, 0.5, 'race', 3],
+    [C5, 0.5, 'to', 5],
+    [Bb4, 0.5, 'beat', 4],
+    [G4, 0.5, 'the', 3],
+    [Eb4, 0.5, 'King', 2],
+    [D4, 0.5, 'right', 2],
+    [C4, 2.0, 'now!', 1],
+  ]
+);
+
+export const greensleeves: PracticeSong = makeSong(
+  {
+    id: 'greensleeves',
+    title: 'Greensleeves',
+    subtitle: 'Timeless 3/4 folk ballad in D minor',
+    emoji: '🍃',
+    difficulty: 'groovy',
+    baseBpm: 96,
+    bandMate: 'sillyParrot',
+    proPack: true,
+  },
+  [
+    // Verse (D minor, 3/4 feel)
+    [D4, 1.0, 'A-', 2],
+    [F4, 2.0, 'las,', 3],
+    [G4, 1.0, 'my', 4],
+    [A4, 1.5, 'love,', 5],
+    [Bb4, 0.5, 'you', 5],
+    [A4, 1.0, 'do', 4],
+    [G4, 2.0, 'me', 3],
+    [E4, 1.0, 'wrong,', 2],
+    [C4, 1.5, 'To', 1],
+    [D4, 0.5, 'cast', 2],
+    [E4, 1.0, 'me', 3],
+    [F4, 2.0, 'off', 4],
+    [D4, 1.0, 'dis-', 2],
+    [D4, 1.5, 'cour-', 2],
+    [Cs4, 0.5, 'teous-', 1],
+    [D4, 1.0, 'ly,', 2],
+    [E4, 2.0, 'so', 3],
+    [Cs4, 1.0, 'long,', 1],
+    [D4, 3.0, 'oh!', 2],
+    // Chorus (soaring to High C with Dorian B-natural, exact 3/4 dotted half!)
+    [C5, 3.0, 'Green-', 5],
+    [C5, 1.5, 'sleeves', 5],
+    [B4, 0.5, 'was', 4],
+    [A4, 1.0, 'all', 3],
+    [G4, 2.0, 'my', 2],
+    [E4, 1.0, 'joy,', 1],
+    [C4, 1.5, 'Green-', 1],
+    [D4, 0.5, 'sleeves', 2],
+    [E4, 1.0, 'was', 3],
+    [F4, 2.0, 'my', 4],
+    [D4, 1.0, 'de-', 2],
+    [E4, 2.0, 'light', 3],
+    [Cs4, 1.0, 'to-', 1],
+    [D4, 3.0, 'day!', 2],
+  ]
+);
+
+export const canCan: PracticeSong = makeSong(
+  {
+    id: 'can-can',
+    title: 'Can-Can (Infernal Galop)',
+    subtitle: 'Joyful high-speed Offenbach sprint!',
+    emoji: '🎪',
+    difficulty: 'superstar',
+    baseBpm: 124,
+    bandMate: 'dinoDrummer',
+    proPack: true,
+  },
+  [
+    // Phrase 1
+    [C4, 2.0, 'Hey!', 1],
+    [D4, 0.5, 'Off', 2],
+    [F4, 0.5, 'we', 4],
+    [E4, 0.5, 'go', 3],
+    [D4, 0.5, 'now,', 2],
+    [G4, 1.0, 'kick!', 4],
+    [G4, 1.0, 'Kick!', 4],
+    [G4, 0.5, 'Step', 4],
+    [A4, 0.5, 'up', 5],
+    [E4, 0.5, 'and', 2],
+    [F4, 0.5, 'jump!', 3],
+    // Phrase 2: cascading scale from High C
+    [D4, 1.0, 'Spin!', 2],
+    [D4, 1.0, 'Spin!', 2],
+    [D4, 0.5, 'Here', 2],
+    [F4, 0.5, 'comes', 4],
+    [E4, 0.5, 'the', 3],
+    [D4, 0.5, 'big', 2],
+    [C4, 0.5, 'jump', 1],
+    [C5, 0.5, 'high', 5],
+    [B4, 0.5, 'then', 4],
+    [A4, 0.5, 'run', 3],
+    [G4, 0.5, 'all', 2],
+    [F4, 0.5, 'the', 4],
+    [E4, 0.5, 'way', 3],
+    [D4, 0.5, 'down!', 2],
+    // Phrase 3: triumphant reprise
+    [C4, 2.0, 'Hey!', 1],
+    [D4, 0.5, 'One', 2],
+    [F4, 0.5, 'more', 4],
+    [E4, 0.5, 'time', 3],
+    [D4, 0.5, 'now,', 2],
+    [G4, 1.0, 'kick!', 4],
+    [G4, 1.0, 'Kick!', 4],
+    [G4, 0.5, 'Step', 4],
+    [A4, 0.5, 'up', 5],
+    [E4, 0.5, 'and', 2],
+    [F4, 0.5, 'jump!', 3],
+    // Phrase 4: grand finish
+    [D4, 1.0, 'Spin!', 2],
+    [D4, 1.0, 'Spin!', 2],
+    [D4, 0.5, 'Clap', 2],
+    [F4, 0.5, 'your', 4],
+    [E4, 0.5, 'hands', 3],
+    [D4, 0.5, 'and', 2],
+    [C4, 0.5, 'ta-', 1],
+    [G4, 0.5, 'da,', 5],
+    [E4, 0.5, 'take', 3],
+    [D4, 0.5, 'a', 2],
+    [C4, 2.0, 'bow!', 1],
+  ]
+);
+
+export const theEntertainer: PracticeSong = makeSong(
+  {
+    id: 'the-entertainer',
+    title: 'The Entertainer',
+    subtitle: 'Bouncy Scott Joplin ragtime groove',
+    emoji: '🎩',
+    difficulty: 'superstar',
+    baseBpm: 104,
+    bandMate: 'bassBear',
+    proPack: true,
+  },
+  [
+    // Iconic chromatic ragtime pickup & syncopated octave-leap hook
+    [D4, 0.5, 'Scoot', 1],
+    [Eb4, 0.5, 'on', 2],
+    [E4, 0.5, 'up,', 2],
+    [C5, 1.0, 'bop!', 5],
+    [E4, 0.5, 'and', 2],
+    [C5, 1.0, 'bop!', 5],
+    [E4, 0.5, 'and', 2],
+    [C5, 2.0, 'swing!', 5],
+    // Ragtime chromatic walk-up answer
+    [C4, 0.5, 'Walk', 1],
+    [D4, 0.5, 'it', 2],
+    [Eb4, 0.5, 'up', 3],
+    [E4, 0.5, 'with', 3],
+    [C4, 0.5, 'that', 1],
+    [D4, 0.5, 'rag-', 2],
+    [E4, 1.0, 'time', 3],
+    [D4, 0.5, 'step', 2],
+    [E4, 0.5, 'and', 3],
+    [C4, 1.5, 'pop!', 1],
+    // Hook reprise
+    [D4, 0.5, 'Scoot', 1],
+    [Eb4, 0.5, 'on', 2],
+    [E4, 0.5, 'up,', 2],
+    [C5, 1.0, 'bop!', 5],
+    [E4, 0.5, 'and', 2],
+    [C5, 1.0, 'bop!', 5],
+    [E4, 0.5, 'and', 2],
+    [C5, 2.0, 'swing!', 5],
+    // Classic Joplin A-G-F#-A-C turnaround to C4
+    [A4, 0.5, 'Tip', 4],
+    [G4, 0.5, 'your', 3],
+    [Fs4, 0.5, 'hat', 2],
+    [A4, 0.5, 'and', 4],
+    [C5, 1.0, 'grin,', 5],
+    [A4, 0.5, 'slide', 4],
+    [G4, 0.5, 'on', 3],
+    [E4, 0.5, 'home', 2],
+    [D4, 0.5, 'right', 2],
+    [C4, 2.0, 'now!', 1],
+  ]
+);
+
+export const turkishMarch: PracticeSong = makeSong(
+  {
+    id: 'turkish-march',
+    title: 'Turkish March',
+    subtitle: 'Crisp Mozart turns & black keys',
+    emoji: '⚡',
+    difficulty: 'superstar',
+    baseBpm: 108,
+    bandMate: 'synthUnicorn',
+    proPack: true,
+  },
+  [
+    // Motif 1 (D minor — exact Mozart intervals, 4/4 alignment)
+    [E4, 0.5, 'Turn', 3],
+    [D4, 0.5, 'and', 2],
+    [Cs4, 0.5, 'spark-', 1],
+    [D4, 0.5, 'le', 2],
+    [F4, 2.0, 'march!', 4],
+    // Motif 2
+    [G4, 0.5, 'Step', 3],
+    [F4, 0.5, 'up', 2],
+    [E4, 0.5, 'fast-', 1],
+    [F4, 0.5, 'er', 2],
+    [A4, 2.0, 'march!', 4],
+    // Motif 3: famous Mozart double-twirl up to High C
+    [Bb4, 0.5, 'Twirl', 4],
+    [A4, 0.5, 'a-', 3],
+    [Gs4, 0.5, 'round', 2],
+    [A4, 0.5, 'and', 3],
+    [Bb4, 0.5, 'twirl', 4],
+    [A4, 0.5, 'a-', 3],
+    [Gs4, 0.5, 'gain', 2],
+    [A4, 0.5, 'to', 3],
+    [C5, 2.0, 'top!', 5],
+    // Crisp classical march cadence back to D4
+    [A4, 0.5, 'March', 3],
+    [C5, 0.5, 'high,', 5],
+    [Bb4, 0.5, 'step', 4],
+    [A4, 0.5, 'down', 3],
+    [G4, 0.5, 'in', 2],
+    [A4, 0.5, 'time,', 3],
+    [G4, 0.5, 'step', 4],
+    [F4, 0.5, 'down', 3],
+    [E4, 0.5, 'so', 2],
+    [F4, 0.5, 'crisp,', 3],
+    [E4, 0.5, 'and', 3],
+    [D4, 0.5, 'land', 2],
+    [Cs4, 0.5, 'it', 1],
+    [D4, 2.0, 'now!', 2],
+  ]
+);
+
+export const minuetInG: PracticeSong = makeSong(
+  {
+    id: 'minuet-in-g',
+    title: 'Minuet in G',
+    subtitle: 'Graceful 3/4 Baroque dance (in C)',
+    emoji: '👑',
+    difficulty: 'groovy',
+    baseBpm: 102,
+    bandMate: 'sillyParrot',
+    proPack: true,
+  },
+  [
+    // Bars 1–2 (100% exact Petzold/Bach intervals transposed to C major)
+    [G4, 1.0, 'Dance', 5],
+    [C4, 0.5, 'a', 1],
+    [D4, 0.5, 'grace-', 2],
+    [E4, 0.5, 'ful', 3],
+    [F4, 0.5, 'step,', 4],
+    [G4, 1.0, 'turn,', 5],
+    [C4, 1.0, 'bow,', 1],
+    [C4, 1.0, 'bow!', 1],
+    // Bars 3–4: soaring up to High C
+    [A4, 1.0, 'Glide', 3],
+    [F4, 0.5, 'up', 1],
+    [G4, 0.5, 'to', 2],
+    [A4, 0.5, 'the', 3],
+    [B4, 0.5, 'top,', 4],
+    [C5, 1.0, 'high,', 5],
+    [C4, 1.0, 'low,', 1],
+    [C4, 1.0, 'low!', 1],
+    // Bars 5–6: elegant Baroque sequence
+    [F4, 1.0, 'Float', 4],
+    [G4, 0.5, 'up', 5],
+    [F4, 0.5, 'and', 4],
+    [E4, 0.5, 'soft-', 3],
+    [D4, 0.5, 'ly', 2],
+    [E4, 1.0, 'sway', 3],
+    [F4, 0.5, 'down', 4],
+    [E4, 0.5, 'in', 3],
+    [D4, 0.5, 'three-', 2],
+    [C4, 0.5, 'beat', 1],
+    // Bars 7–8: poised cadence on C4
+    [D4, 1.0, 'time', 2],
+    [E4, 0.5, 'and', 3],
+    [F4, 0.5, 'curt-', 4],
+    [D4, 1.0, 'sy', 2],
+    [C4, 3.0, 'home!', 1],
+  ]
+);
+
+export const canonInC: PracticeSong = makeSong(
+  {
+    id: 'canon-in-c',
+    title: "Pachelbel's Canon",
+    subtitle: 'Flowing Baroque canon in F major',
+    emoji: '🎻',
+    difficulty: 'groovy',
+    baseBpm: 92,
+    bandMate: 'bassBear',
+    proPack: true,
+  },
+  [
+    // Part 1: iconic half-note canon theme (exact intervals in F major)
+    [A4, 2.0, 'Soar', 5],
+    [G4, 2.0, 'soft', 4],
+    [F4, 2.0, 'and', 3],
+    [E4, 2.0, 'clear,', 2],
+    [D4, 2.0, 'flow', 2],
+    [C4, 2.0, 'down', 1],
+    [D4, 2.0, 'and', 2],
+    [E4, 2.0, 'rise,', 3],
+    // Part 2: flowing Baroque eighth-note canon variation
+    [F4, 0.5, 'Like', 2],
+    [A4, 0.5, 'a', 4],
+    [G4, 0.5, 'ri-', 3],
+    [F4, 0.5, 'ver', 2],
+    [E4, 0.5, 'gen-', 2],
+    [G4, 0.5, 'tly', 4],
+    [F4, 0.5, 'run-', 3],
+    [E4, 0.5, 'ning,', 2],
+    [D4, 0.5, 'notes', 2],
+    [F4, 0.5, 'keep', 4],
+    [E4, 0.5, 'flow-', 3],
+    [D4, 0.5, 'ing', 2],
+    [C4, 0.5, 'soft', 1],
+    [E4, 0.5, 'and', 3],
+    [D4, 0.5, 'sweet', 2],
+    [C4, 0.5, 'now,', 1],
+    [D4, 0.5, 'climb', 1],
+    [F4, 0.5, 'up', 2],
+    [Bb4, 0.5, 'bright', 4],
+    [A4, 0.5, 'and', 3],
+    [A4, 0.5, 'reach', 3],
+    [C5, 0.5, 'the', 5],
+    [Bb4, 0.5, 'sky', 4],
+    [A4, 0.5, 'high,', 3],
+    [Bb4, 0.5, 'glide', 4],
+    [A4, 0.5, 'back', 3],
+    [G4, 0.5, 'down', 2],
+    [F4, 0.5, 'so', 1],
+    [G4, 0.5, 'calm', 3],
+    [A4, 0.5, 'and', 4],
+    [G4, 0.5, 'warm', 3],
+    [E4, 0.5, 'right', 2],
+    [F4, 2.0, 'home!', 3],
+  ]
+);
+
+export const PRO_PRACTICE_SONGS: readonly PracticeSong[] = [
+  furElise,
+  mountainKing,
+  greensleeves,
+  canCan,
+  theEntertainer,
+  turkishMarch,
+  minuetInG,
+  canonInC,
+];
+
+export const ALL_BUILTIN_PRACTICE_SONGS: readonly PracticeSong[] = [
+  ...PRACTICE_SONGS,
+  ...PRO_PRACTICE_SONGS,
+];
+
 export function getPracticeSongById(id: string): PracticeSong | undefined {
-  return PRACTICE_SONGS.find((song) => song.id === id);
+  return ALL_BUILTIN_PRACTICE_SONGS.find((song) => song.id === id);
 }
 
 // MARK: - 4 Gentle Web Keyboard Explorer Lessons (Touch, Click & Keys Friendly)

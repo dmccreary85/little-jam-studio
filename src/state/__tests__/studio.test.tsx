@@ -642,4 +642,115 @@ describe('Little Jam Studio UI integration', () => {
     expect(mock2.engine.startFourBarRecording).not.toHaveBeenCalled();
     expect(ctxRef.statusToast?.message).toMatch(/6\/6 voice clips full/i);
   });
+
+  it('supports Pro Jam mode toggle, section-scoped undo, recording commit on section switch, and desktop Scale Lock', async () => {
+    const { engine, callOrder, emitRecordingComplete } =
+      createMockStudioEngine();
+    (engine.finishRecordingEarly as ReturnType<typeof vi.fn>).mockImplementation(
+      () => {
+        callOrder.push('finishRecordingEarly');
+        emitRecordingComplete('bassBear', {
+          kind: 'melodicNotes',
+          notes: [
+            createNoteEvent({
+              midiNote: 36,
+              startBeat: 0,
+              durationBeats: 0.5,
+              instrumentVoice: 'funkyPiano',
+            }),
+          ],
+        });
+      }
+    );
+
+    let ctxRef!: ReturnType<typeof useStudio>;
+    function Harness() {
+      ctxRef = useStudio();
+      return null;
+    }
+
+    await act(async () => {
+      render(
+        <StudioProvider audioEngine={engine}>
+          <Harness />
+        </StudioProvider>
+      );
+    });
+
+    // 1. Toggle into Pro Jam mode and verify persistence
+    act(() => {
+      ctxRef.setStudioTier('pro');
+    });
+    expect(ctxRef.studioTier).toBe('pro');
+    expect(window.localStorage.getItem('little_jam_tier_v1')).toBe('pro');
+
+    // 2. Drum undo restores drumResolution & swingAmount and stays scoped to the active section
+    act(() => {
+      ctxRef.setSwingAmountAction(0.25);
+      ctxRef.applyProDrumPreset(
+        {
+          kick: Array.from({ length: 16 }, (_, i) => i === 0),
+          snare: Array.from({ length: 16 }, (_, i) => i === 4),
+          hihat: Array.from({ length: 16 }, () => false),
+          clap: Array.from({ length: 16 }, () => false),
+        },
+        'Test Groove',
+        0.4
+      );
+    });
+    expect(ctxRef.project.drumResolution).toBe(16);
+    expect(ctxRef.project.swingAmount).toBe(0.4);
+    expect(ctxRef.canUndo('dinoDrummer')).toBe(true);
+
+    // Switch to Section B (empty) -> Section A's undo stack must NOT be available in Section B!
+    act(() => {
+      ctxRef.switchSectionAction('B');
+    });
+    expect(ctxRef.project.activeSection).toBe('B');
+    expect(ctxRef.canUndo('dinoDrummer')).toBe(false);
+
+    // Switch back to Section A -> Section A's drum undo is still intact and restores swingAmount
+    act(() => {
+      ctxRef.switchSectionAction('A');
+    });
+    expect(ctxRef.canUndo('dinoDrummer')).toBe(true);
+    act(() => {
+      ctxRef.undoMember('dinoDrummer');
+    });
+    expect(ctxRef.project.swingAmount).toBe(0.25);
+
+    // 3. Switching section while recording commits the take to Section A BEFORE switching to Section B
+    const bassNotesBeforeA = ctxRef.project.bassNotes.length;
+    await act(async () => {
+      ctxRef.triggerFourBarRecord('bassBear');
+    });
+    act(() => {
+      ctxRef.switchSectionAction('B');
+    });
+    expect(engine.finishRecordingEarly).toHaveBeenCalledTimes(1);
+    expect(ctxRef.project.activeSection).toBe('B');
+    expect(ctxRef.project.sectionA?.bassNotes.length).toBe(
+      bassNotesBeforeA + 1
+    );
+
+    // 4. Desktop keyboard shortcuts respect Pro Jam Scale Lock
+    act(() => {
+      ctxRef.setSelectedMember('synthUnicorn');
+      ctxRef.setProScale('cMajor');
+      ctxRef.setProScaleLock(true);
+    });
+    (engine.noteOn as ReturnType<typeof vi.fn>).mockClear();
+    // KeyW = C#4 (MIDI 61, NOT in C Major) -> must be blocked when Scale Lock is ON
+    fireEvent.keyDown(window, { code: 'KeyW' });
+    expect(engine.noteOn).not.toHaveBeenCalled();
+    // KeyA = C4 (MIDI 60, IN C Major) -> must play cleanly!
+    fireEvent.keyDown(window, { code: 'KeyA' });
+    expect(engine.noteOn).toHaveBeenCalledWith(
+      'synthUnicorn',
+      60,
+      108,
+      undefined
+    );
+    fireEvent.keyUp(window, { code: 'KeyA' });
+  });
 });

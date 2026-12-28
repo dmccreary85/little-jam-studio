@@ -14,6 +14,7 @@ import { StudioProvider, useStudio } from './state/StudioContext';
 function StudioShell() {
   const {
     activeTab,
+    studioTier,
     project,
     setProjectDirect,
     audioEngine,
@@ -30,7 +31,11 @@ function StudioShell() {
   } = useStudio();
 
   return (
-    <div className="studio-root" data-vibe={project.vibe}>
+    <div
+      className="studio-root"
+      data-vibe={project.vibe}
+      data-tier={studioTier}
+    >
       <TopTransportBar />
 
       <main className="studio-main">
@@ -57,6 +62,7 @@ function StudioShell() {
           <div className="studio-tab-frame">
             <PracticeHubView
               vibe={project.vibe}
+              studioTier={studioTier}
               audioEngine={audioEngine}
               completedMissions={producerState.completedMissionIds}
               onStartProducerMission={startMission}

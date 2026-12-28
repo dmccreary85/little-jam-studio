@@ -4,6 +4,42 @@ import type { IStudioAudioEngine } from './audioContract';
 
 export type BandVibe = 'showtime' | 'cozyCraft';
 
+export type StudioTier = 'little' | 'pro';
+
+export type DrumResolution = 8 | 16;
+
+export type RecordQuantizeMode = 'off' | '1/8' | '1/16';
+
+export type SongSectionId = 'A' | 'B';
+
+export type SongSectionPlayback = 'loopActive' | 'chainAB';
+
+export type ScaleId =
+  | 'free'
+  | 'cMajor'
+  | 'aMinor'
+  | 'cPentatonic'
+  | 'cBlues'
+  | 'dDorian';
+
+export interface MasterFxSettings {
+  /** Master low-pass filter cutoff in Hz (400..18000; 18000 = wide open). */
+  filterCutoffHz: number;
+  /** Room reverb send level (0..0.6; default 0.14). */
+  reverbMix: number;
+  /** Tempo-synced stereo echo send level (0..0.5; default 0). */
+  delayMix: number;
+}
+
+export interface SongSectionData {
+  drumPattern: DrumPattern;
+  drumPattern16?: DrumPattern;
+  bassNotes: NoteEvent[];
+  synthNotes: NoteEvent[];
+  bassLayers: TrackLayer[];
+  synthLayers: TrackLayer[];
+}
+
 export type BandMember =
   | 'dinoDrummer'
   | 'bassBear'
@@ -158,6 +194,18 @@ export interface SongProject {
   customSample: CustomSampleMetadata | null;
   mutedMembers: BandMember[];
   soloMember: BandMember | null;
+  // Optional Pro Jam (Ages 7-10) extensions — all default gracefully for Little Jam songs
+  drumResolution?: DrumResolution;
+  drumPattern16?: DrumPattern;
+  swingAmount?: number;
+  memberVolumes?: Partial<Record<BandMember, number>>;
+  fxSettings?: MasterFxSettings;
+  metronomeEnabled?: boolean;
+  recordQuantize?: RecordQuantizeMode;
+  activeSection?: SongSectionId;
+  sectionPlayback?: SongSectionPlayback;
+  sectionA?: SongSectionData | null;
+  sectionB?: SongSectionData | null;
 }
 
 /** Durable entry in the browser "My Sounds" custom sample bank. */
@@ -235,6 +283,8 @@ export interface PracticeSong {
   notes: PracticeSongNote[];
   totalBeats: number;
   isCustom?: boolean;
+  /** True for the 8 intermediate/pro challenge classics unlocked in Pro Jam mode. */
+  proPack?: boolean;
 }
 
 export type PracticeLessonId =

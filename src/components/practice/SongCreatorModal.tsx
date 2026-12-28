@@ -256,7 +256,9 @@ export function SongCreatorModal({
   const handleKeyboardNoteOn = useCallback(
     (midiNote: number, velocity: number) => {
       void audioEngine.unlock();
-      audioEngine.noteOn('synthUnicorn', midiNote, velocity, 'funkyPiano');
+      audioEngine.noteOn('synthUnicorn', midiNote, velocity, 'funkyPiano', {
+        bypassMixer: true,
+      });
       setPressedNotes((prev) => new Set(prev).add(midiNote));
 
       setNotes((prev) => {
@@ -578,7 +580,9 @@ export function SongCreatorModal({
         if (previewRunIdRef.current !== runId) return;
         previewSoundingRef.current = note.midiNote;
         setPreviewActiveNote(note.midiNote);
-        audioEngine.noteOn('synthUnicorn', note.midiNote, 96, 'funkyPiano');
+        audioEngine.noteOn('synthUnicorn', note.midiNote, 96, 'funkyPiano', {
+          bypassMixer: true,
+        });
       }, startMs);
 
       const tOff = window.setTimeout(() => {

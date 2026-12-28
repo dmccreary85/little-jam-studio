@@ -11,21 +11,33 @@ import {
   type ParrotRecordingOptions,
 } from '../core/audioContract';
 import {
+  ALL_BAND_MEMBERS,
   ALL_DRUM_LANES,
   BEATS_PER_BAR,
   DRUM_STEP_COUNT,
+  DRUM_STEP_COUNT_16,
   DrumLaneMeta,
   TOTAL_LOOP_BEATS,
   addRecordedLayer,
-  audibleBassNotes,
-  audibleSynthNotes,
+  audibleNotesInSection,
   clampBpm,
   cloneDrumPattern,
+  cloneDrumPattern16,
+  collapseDrum16To8,
   createBlankSong,
   createEmptyDrumPattern,
+  createEmptyDrumPattern16,
   createNoteEvent,
+  expandDrum8To16,
   generateId,
+  getDrumResolution,
+  getMasterFxSettings,
+  getMemberVolume,
+  getSectionData,
+  getSwingAmount,
+  hasSectionBContent,
   isMemberAudible,
+  quantizeNotesToGrid,
   wrappedBeat,
 } from '../core/models';
 import type {
@@ -35,11 +47,14 @@ import type {
   CustomSampleMetadata,
   DrumLane,
   DrumPattern,
+  DrumResolution,
+  MasterFxSettings,
   NoteEvent,
   ParrotVoiceFX,
   RecordingOutcome,
   SfxPadId,
   SongProject,
+  SongSectionId,
   SynthVoice,
 } from '../core/types';
 import { AssetPlayer } from './AssetPlayer';
@@ -85,16 +100,23 @@ export class FourBarRecorder {
   readonly member: BandMember;
   readonly voice: SynthVoice;
   readonly layerID: string;
+  readonly drumResolution: DrumResolution;
 
   private drumHits: DrumPattern = createEmptyDrumPattern();
+  private drumHits16: DrumPattern = createEmptyDrumPattern16();
   private drumHitCount = 0;
   private notes: NoteEvent[] = [];
   private held = new Map<number, number>(); // midiNote -> index in notes
   private heldRawStartBeat = new Map<number, number>(); // midiNote -> un-clamped press beat
 
-  constructor(member: BandMember, voice: SynthVoice) {
+  constructor(
+    member: BandMember,
+    voice: SynthVoice,
+    drumResolution: DrumResolution = 8
+  ) {
     this.member = member;
     this.voice = voice;
+    this.drumResolution = drumResolution;
     this.layerID = generateId();
   }
 
@@ -119,12 +141,19 @@ export class FourBarRecorder {
     return step < 0 ? step + DRUM_STEP_COUNT : step;
   }
 
+  static quantizedStep16(beat: number): number {
+    const step = Math.round(beat / 0.25) % DRUM_STEP_COUNT_16;
+    return step < 0 ? step + DRUM_STEP_COUNT_16 : step;
+  }
+
   recordDrumHit(lane: DrumLane, beat: number): boolean {
     if (this.member !== 'dinoDrummer' || !FourBarRecorder.accepts(beat)) {
       return false;
     }
-    const step = beat < 0 ? 0 : FourBarRecorder.quantizedStep(beat);
-    this.drumHits[lane][step] = true;
+    const step8 = beat < 0 ? 0 : FourBarRecorder.quantizedStep(beat);
+    this.drumHits[lane][step8] = true;
+    const step16 = beat < 0 ? 0 : FourBarRecorder.quantizedStep16(beat);
+    this.drumHits16[lane][step16] = true;
     this.drumHitCount += 1;
     return true;
   }
@@ -199,11 +228,20 @@ export class FourBarRecorder {
   }
 
   buildOutcome(project: SongProject): RecordingOutcome {
+    const quantizeGrid =
+      project.recordQuantize === '1/16'
+        ? 0.25
+        : project.recordQuantize === '1/8'
+          ? 0.5
+          : 0;
+    const processedNotes =
+      quantizeGrid > 0 ? quantizeNotesToGrid(this.notes, quantizeGrid) : this.notes;
+
     if (this.member === 'bassBear') {
       const merged =
-        this.notes.length === 0
+        processedNotes.length === 0
           ? project.bassNotes
-          : [...project.bassNotes, ...this.notes].sort(
+          : [...project.bassNotes, ...processedNotes].sort(
               (a, b) => a.startBeat - b.startBeat
             );
       return {
@@ -214,14 +252,32 @@ export class FourBarRecorder {
     }
     if (this.member === 'synthUnicorn') {
       const merged =
-        this.notes.length === 0
+        processedNotes.length === 0
           ? project.synthNotes
-          : [...project.synthNotes, ...this.notes].sort(
+          : [...project.synthNotes, ...processedNotes].sort(
               (a, b) => a.startBeat - b.startBeat
             );
       return {
         kind: 'melodicNotes',
         notes: merged,
+        recordedNoteCount: this.capturedCount,
+      };
+    }
+
+    if (this.drumResolution === 16) {
+      const base16 = project.drumPattern16
+        ? cloneDrumPattern16(project.drumPattern16)
+        : expandDrum8To16(project.drumPattern);
+      for (const lane of ALL_DRUM_LANES) {
+        for (let step = 0; step < DRUM_STEP_COUNT_16; step++) {
+          if (this.drumHits16[lane][step]) {
+            base16[lane][step] = true;
+          }
+        }
+      }
+      return {
+        kind: 'drumPattern',
+        pattern: base16,
         recordedNoteCount: this.capturedCount,
       };
     }
@@ -384,6 +440,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       const ctx = new Ctor();
       this.ctx = ctx;
       this.synth = new SynthEngine(ctx, ctx.destination);
+      this.applyMixerAndFxToSynth();
       ctx.onstatechange = () => {
         if (this.ctx === ctx) {
           const state = String(ctx.state);
@@ -475,17 +532,28 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
 
   // MARK: - Live Instruments
 
-  playDrum(lane: DrumLane, velocity = 110): void {
+  playDrum(
+    lane: DrumLane,
+    velocity = 110,
+    options?: { recordable?: boolean; bypassMixer?: boolean }
+  ): void {
     if (velocity <= 0) return;
     const ctx = this.ensureContext();
     if (ctx && this.synth) {
-      this.synth.playDrum(lane, this.project.vibe, velocity, ctx.currentTime);
+      this.synth.playDrum(
+        lane,
+        this.project.vibe,
+        velocity,
+        ctx.currentTime,
+        Boolean(options?.bypassMixer)
+      );
     }
     if (this.pitchListener.isListening) {
       this.pitchListener.suppressFor(180);
     }
 
     if (
+      options?.recordable !== false &&
       this.passRecorder &&
       this.passRecorder.member === 'dinoDrummer' &&
       this.snapshot.isPlaying
@@ -508,7 +576,8 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     member: BandMember,
     midiNote: number,
     velocity = 100,
-    voiceOverride?: SynthVoice
+    voiceOverride?: SynthVoice,
+    options?: { bypassMixer?: boolean }
   ): void {
     if (velocity <= 0) {
       this.noteOff(member, midiNote);
@@ -519,7 +588,11 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       const matched = ALL_DRUM_LANES.find(
         (lane) => DrumLaneMeta[lane].midiNote === midiNote
       );
-      if (matched) this.playDrum(matched, velocity);
+      if (matched) {
+        this.playDrum(matched, velocity, {
+          bypassMixer: options?.bypassMixer,
+        });
+      }
       return;
     }
 
@@ -530,7 +603,14 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
           ? bassPatchForVibe(this.project.vibe)
           : melodicPatchForSynthVoice(voiceOverride ?? this.project.synthVoice);
       const voiceKey = `${member}:${Math.round(midiNote)}`;
-      this.synth.noteOn(voiceKey, patch, midiNote, velocity, ctx.currentTime);
+      this.synth.noteOn(
+        voiceKey,
+        patch,
+        midiNote,
+        velocity,
+        ctx.currentTime,
+        Boolean(options?.bypassMixer)
+      );
     }
 
     if (this.pitchListener.isListening) {
@@ -588,6 +668,8 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
         project.customSample.loopEnabled
       );
     }
+
+    this.applyMixerAndFxToSynth();
 
     // Re-anchor scheduler smoothly if BPM changed mid-playback (and not locked by recording pass)
     if (this.snapshot.isPlaying && this.passBpm === null && nextBpm !== prevBpm) {
@@ -664,6 +746,65 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     if (this.snapshot.bpm !== clamped) {
       this.snapshot = { ...this.snapshot, bpm: clamped };
       this.emitSnapshot();
+    }
+    this.applyMixerAndFxToSynth();
+  }
+
+  private applyMixerAndFxToSynth(): void {
+    if (!this.synth) return;
+    for (const member of ALL_BAND_MEMBERS) {
+      this.synth.setMemberVolume(member, getMemberVolume(this.project, member));
+    }
+    this.synth.setMasterFx(getMasterFxSettings(this.project), this.activeBpm());
+  }
+
+  setMemberVolume(member: BandMember, volume: number): void {
+    const clamped = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+    this.project = {
+      ...this.project,
+      memberVolumes: {
+        ...(this.project.memberVolumes ?? {}),
+        [member]: clamped,
+      },
+    };
+    this.synth?.setMemberVolume(member, clamped);
+  }
+
+  setMasterFx(fx: Partial<MasterFxSettings>): void {
+    const merged: MasterFxSettings = {
+      ...getMasterFxSettings(this.project),
+      ...fx,
+    };
+    this.project = {
+      ...this.project,
+      fxSettings: merged,
+    };
+    this.synth?.setMasterFx(merged, this.activeBpm());
+  }
+
+  getFrequencyData(target: Uint8Array<ArrayBuffer>): boolean {
+    const analyser = this.synth?.analyser;
+    if (!analyser || typeof analyser.getByteFrequencyData !== 'function') {
+      return false;
+    }
+    try {
+      analyser.getByteFrequencyData(target);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  getTimeDomainData(target: Uint8Array<ArrayBuffer>): boolean {
+    const analyser = this.synth?.analyser;
+    if (!analyser || typeof analyser.getByteTimeDomainData !== 'function') {
+      return false;
+    }
+    try {
+      analyser.getByteTimeDomainData(target);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -784,7 +925,11 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     // Drums, Bass Bear, or Synth Unicorn 4-bar recording pass
     const voice: SynthVoice =
       member === 'bassBear' ? 'funkyPiano' : this.project.synthVoice;
-    this.passRecorder = new FourBarRecorder(member, voice);
+    this.passRecorder = new FourBarRecorder(
+      member,
+      voice,
+      getDrumResolution(this.project)
+    );
     this.snapshot = {
       ...this.snapshot,
       recordingMember: member,
@@ -861,7 +1006,20 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
 
     // Apply immediately to engine's internal project copy so the next loop plays it seamlessly
     if (outcome.kind === 'drumPattern') {
-      this.project = { ...this.project, drumPattern: outcome.pattern };
+      if (outcome.pattern.kick.length === DRUM_STEP_COUNT_16) {
+        this.project = {
+          ...this.project,
+          drumResolution: 16,
+          drumPattern16: outcome.pattern,
+          drumPattern: collapseDrum16To8(outcome.pattern),
+        };
+      } else {
+        this.project = {
+          ...this.project,
+          drumPattern: outcome.pattern,
+          drumPattern16: expandDrum8To16(outcome.pattern),
+        };
+      }
     } else if (outcome.kind === 'melodicNotes') {
       this.project = addRecordedLayer(this.project, member, outcome.notes);
     }
@@ -946,6 +1104,17 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       this.micCapture.cancel();
       this.parrotSyncArmed = false;
       this.parrotSyncStarted = false;
+    }
+    // Smoothly re-anchor transport clock if project BPM changed during a locked recording pass
+    if (
+      this.snapshot.isPlaying &&
+      this.passBpm !== null &&
+      clampBpm(this.project.bpm) !== this.passBpm
+    ) {
+      const now = this.nowSec();
+      const beatNow = (now - this.loopOriginSec) / this.beatDurationSec(this.passBpm);
+      this.loopOriginSec =
+        now - beatNow * this.beatDurationSec(clampBpm(this.project.bpm));
     }
     this.passRecorder = null;
     this.passBpm = null;
@@ -1541,7 +1710,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     const resolvedFx = fx ?? clip?.fx ?? 'normal';
     this.parrotMixer.previewClip(
       ctx,
-      this.synth.masterInput,
+      this.synth.getMemberBus('sillyParrot'),
       clipId,
       resolvedFx,
       clip?.filename
@@ -1666,7 +1835,13 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     }
 
     // 3. Schedule audio events inside the lookahead window `(scheduledUpToBeat, horizonBeat]`
-    const horizonBeat = (now + SCHEDULER_LOOKAHEAD_SEC - this.loopOriginSec) / beatSec;
+    // While a 4-bar recording pass is active, stop lookahead right before beat 16 so the
+    // post-commit loop (or Section B downbeat in A→B chain mode) schedules cleanly after commit.
+    const rawHorizonBeat =
+      (now + SCHEDULER_LOOKAHEAD_SEC - this.loopOriginSec) / beatSec;
+    const horizonBeat = this.passRecorder
+      ? Math.min(rawHorizonBeat, TOTAL_LOOP_BEATS - 0.0001)
+      : rawHorizonBeat;
     if (horizonBeat > this.scheduledUpToBeat) {
       this.scheduleWindow(this.scheduledUpToBeat, horizonBeat, beatSec, loopSec);
       this.scheduledUpToBeat = horizonBeat;
@@ -1692,8 +1867,23 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
     } else {
       const beat = wrappedBeat(currentTimeline);
       const bar = Math.min(3, Math.floor(beat / BEATS_PER_BAR));
-      const step = Math.floor(beat * 2) % DRUM_STEP_COUNT;
+      const drumRes = getDrumResolution(this.project);
+      const step =
+        drumRes === 16
+          ? Math.floor(beat * 4) % DRUM_STEP_COUNT_16
+          : Math.floor(beat * 2) % DRUM_STEP_COUNT;
       const beatQuarter = Math.floor(beat * 4); // ~16th-note UI refresh cadence
+      const loopIdx = Math.max(0, Math.floor(currentTimeline / TOTAL_LOOP_BEATS));
+      const activeSection: SongSectionId =
+        this.project.sectionPlayback === 'chainAB' &&
+        hasSectionBContent(this.project) &&
+        this.snapshot.recordingMember === null
+          ? loopIdx % 2 === 0
+            ? 'A'
+            : 'B'
+          : this.project.activeSection === 'B'
+            ? 'B'
+            : 'A';
 
       const countInJustCleared = this.lastEmittedCountIn !== null;
       if (countInJustCleared) {
@@ -1703,7 +1893,8 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       if (
         countInJustCleared ||
         step !== this.lastEmittedStep ||
-        beatQuarter !== this.lastEmittedBeatInt
+        beatQuarter !== this.lastEmittedBeatInt ||
+        activeSection !== this.snapshot.activePlaybackSection
       ) {
         this.lastEmittedStep = step;
         this.lastEmittedBeatInt = beatQuarter;
@@ -1713,6 +1904,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
           currentBar: bar,
           currentStep: step,
           countInBeat: null,
+          activePlaybackSection: activeSection,
         };
         this.emitBeat(beat, bar, step);
         this.emitSnapshot();
@@ -1756,28 +1948,66 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
       this.snapshot.recordingMember !== 'sillyParrot';
 
     const bassPatch = bassPatchForVibe(this.project.vibe);
-    const bassNotes = bassAudible ? audibleBassNotes(this.project) : [];
-    const synthNotes = synthAudible ? audibleSynthNotes(this.project) : [];
+    const drumRes = getDrumResolution(this.project);
+    const swing = getSwingAmount(this.project);
+    const useChainAB =
+      this.project.sectionPlayback === 'chainAB' &&
+      hasSectionBContent(this.project) &&
+      this.snapshot.recordingMember === null;
+    const defaultSectionId: SongSectionId =
+      this.project.activeSection === 'B' ? 'B' : 'A';
     const parrotClips = parrotAudible
       ? this.project.parrotClips.filter((c) => !c.isMuted)
       : [];
 
     for (let loopIdx = firstLoop; loopIdx <= lastLoop; loopIdx++) {
       const loopOffset = loopIdx * TOTAL_LOOP_BEATS;
+      const sectionId: SongSectionId = useChainAB
+        ? loopIdx % 2 === 0
+          ? 'A'
+          : 'B'
+        : defaultSectionId;
+      const sectionData = getSectionData(this.project, sectionId);
+      const bassNotes = bassAudible
+        ? audibleNotesInSection(sectionData, 'bassBear')
+        : [];
+      const synthNotes = synthAudible
+        ? audibleNotesInSection(sectionData, 'synthUnicorn')
+        : [];
 
-      // B. Drums: 32 eighth-note steps per 4-bar loop
-      if (drumsAudible) {
-        for (let stepIdx = 0; stepIdx < 32; stepIdx++) {
-          const eventBeat = loopOffset + stepIdx * 0.5;
+      // A2. Optional Pro Jam metronome click on each beat (0..15)
+      if (this.project.metronomeEnabled) {
+        for (let b = 0; b < TOTAL_LOOP_BEATS; b++) {
+          const eventBeat = loopOffset + b;
           if (eventBeat <= clampedFrom || eventBeat > toBeat) continue;
-          const gridStep = stepIdx % DRUM_STEP_COUNT;
-          const time = beatToTime(eventBeat);
+          synth.playCountInClick(b % BEATS_PER_BAR, beatToTime(eventBeat));
+        }
+      }
+
+      // B. Drums: 32 eighth-note steps (8/bar) OR 64 sixteenth-note steps (16/bar) with musical Swing
+      if (drumsAudible) {
+        const stepsPerBar = drumRes === 16 ? DRUM_STEP_COUNT_16 : DRUM_STEP_COUNT;
+        const stepBeats = drumRes === 16 ? 0.25 : 0.5;
+        const totalSteps = stepsPerBar * 4;
+        const pattern =
+          drumRes === 16
+            ? (sectionData.drumPattern16 ?? expandDrum8To16(sectionData.drumPattern))
+            : sectionData.drumPattern;
+        for (let stepIdx = 0; stepIdx < totalSteps; stepIdx++) {
+          const eventBeat = loopOffset + stepIdx * stepBeats;
+          if (eventBeat <= clampedFrom || eventBeat > toBeat) continue;
+          const gridStep = stepIdx % stepsPerBar;
+          const swingOffsetSec =
+            swing > 0 && gridStep % 2 === 1 ? swing * stepBeats * beatSec * 0.55 : 0;
+          const time = beatToTime(eventBeat) + swingOffsetSec;
+          const velocityIndex = drumRes === 16 ? Math.floor(gridStep / 2) : gridStep;
+          const ghostScale = drumRes === 16 && gridStep % 2 === 1 ? 0.84 : 1.0;
           for (const lane of ALL_DRUM_LANES) {
-            if (this.project.drumPattern[lane][gridStep]) {
+            if (pattern[lane][gridStep]) {
               synth.playDrum(
                 lane,
                 this.project.vibe,
-                drumGrooveVelocity(lane, gridStep),
+                Math.round(drumGrooveVelocity(lane, velocityIndex) * ghostScale),
                 time
               );
             }
@@ -1826,7 +2056,7 @@ export class WebStudioAudioEngine implements IStudioAudioEngine {
           if (eventBeat <= clampedFrom || eventBeat > toBeat) continue;
           this.parrotMixer.scheduleLiveClip(
             ctx,
-            synth.masterInput,
+            synth.getMemberBus('sillyParrot'),
             clip,
             beatToTime(eventBeat),
             loopSec

@@ -65,10 +65,24 @@ const MIDI_TO_KBD_HINT: Readonly<Record<number, string>> = {
 };
 
 function practiceKeyLabel(midiNote: number): string {
-  if (midiNote === 70) return 'B♭';
-  if (midiNote === 60) return 'C4';
-  if (midiNote === 72) return 'C5';
-  return MusicalPalette.noteLetter(midiNote);
+  switch (Math.round(midiNote)) {
+    case 60:
+      return 'C4';
+    case 61:
+      return 'C♯';
+    case 63:
+      return 'E♭';
+    case 66:
+      return 'F♯';
+    case 68:
+      return 'A♭';
+    case 70:
+      return 'B♭';
+    case 72:
+      return 'C5';
+    default:
+      return MusicalPalette.noteLetter(midiNote);
+  }
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

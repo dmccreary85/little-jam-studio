@@ -191,7 +191,9 @@ export function CopyParrotView({
           soundingParrotNoteRef.current = midi;
           setActiveParrotNote(midi);
           setSingingSlotIndex(idx);
-          audioEngine.noteOn('synthUnicorn', midi, 102, 'kalimbaBell');
+          audioEngine.noteOn('synthUnicorn', midi, 102, 'kalimbaBell', {
+            bypassMixer: true,
+          });
         }, startAt);
 
         const tOff = window.setTimeout(() => {
@@ -329,7 +331,9 @@ export function CopyParrotView({
     (midiNote: number, velocity: number) => {
       void audioEngine.unlock();
       onUserKeyTap?.();
-      audioEngine.noteOn('synthUnicorn', midiNote, velocity, 'kalimbaBell');
+      audioEngine.noteOn('synthUnicorn', midiNote, velocity, 'kalimbaBell', {
+        bypassMixer: true,
+      });
       setPressedNotes((prev) => new Set(prev).add(midiNote));
       evaluateNote(midiNote, false);
     },

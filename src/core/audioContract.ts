@@ -4,10 +4,12 @@ import type {
   CalloutId,
   CustomSampleMetadata,
   DrumLane,
+  MasterFxSettings,
   ParrotVoiceFX,
   RecordingOutcome,
   SfxPadId,
   SongProject,
+  SongSectionId,
   SynthVoice,
 } from './types';
 
@@ -100,6 +102,8 @@ export interface AudioEngineSnapshot {
   activeWaveform: number[];
   bpm: number;
   vibe: BandVibe;
+  /** Currently playing song section ('A' or 'B'), alternating automatically in A→B chain mode. */
+  activePlaybackSection?: SongSectionId;
 }
 
 export const INITIAL_AUDIO_ENGINE_SNAPSHOT: AudioEngineSnapshot = {
@@ -122,6 +126,7 @@ export const INITIAL_AUDIO_ENGINE_SNAPSHOT: AudioEngineSnapshot = {
   activeWaveform: Array.from({ length: 32 }, () => 0),
   bpm: 110,
   vibe: 'showtime',
+  activePlaybackSection: 'A',
 };
 
 /**
@@ -135,12 +140,17 @@ export interface IStudioAudioEngine {
   getAudioContextState?(): AudioContextLifecycleState;
 
   // Live instruments
-  playDrum(lane: DrumLane, velocity?: number): void;
+  playDrum(
+    lane: DrumLane,
+    velocity?: number,
+    options?: { recordable?: boolean; bypassMixer?: boolean }
+  ): void;
   noteOn(
     member: BandMember,
     midiNote: number,
     velocity?: number,
-    voiceOverride?: SynthVoice
+    voiceOverride?: SynthVoice,
+    options?: { bypassMixer?: boolean }
   ): void;
   noteOff(member: BandMember, midiNote: number): void;
 
@@ -197,6 +207,12 @@ export interface IStudioAudioEngine {
     onStatusChange?: (status: MicPitchStatus, message?: string) => void
   ): Promise<void>;
   stopMicPitchListener(): void;
+
+  // Live Pro Jam mixer, FX & spectrum visualiser hooks (optional for mock compatibility)
+  getFrequencyData?(target: Uint8Array<ArrayBuffer>): boolean;
+  getTimeDomainData?(target: Uint8Array<ArrayBuffer>): boolean;
+  setMasterFx?(fx: Partial<MasterFxSettings>): void;
+  setMemberVolume?(member: BandMember, volume: number): void;
 
   // Telemetry & subscriptions
   getState(): AudioEngineSnapshot;

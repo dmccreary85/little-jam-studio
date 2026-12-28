@@ -13,6 +13,7 @@ import {
   PRACTICE_LESSONS,
   PRACTICE_SONGS,
   PRODUCER_MISSIONS,
+  PRO_PRACTICE_SONGS,
   STAGE_CURTAIN_URL,
   SfxPadMeta,
   STUDIO_PALETTES,
@@ -28,6 +29,7 @@ import {
   cozyMarimba,
   createBlankSong,
   createDrumPattern,
+  createDrumPattern16,
   createInitialProducerState,
   createLayer,
   createNoteEvent,
@@ -41,6 +43,7 @@ import {
   drumPatternActiveLanesAtStep,
   drumPatternHitCount,
   drumPatternsEqual,
+  duplicateSectionAToB,
   evaluateProducerMission,
   exportPracticeSongJson,
   foldMidiToPracticeRange,
@@ -73,6 +76,8 @@ import {
   spaceFunk,
   startProducerMission,
   swapLayerVoice,
+  switchSongSection,
+  syncDrum8CellInto16,
   toggleDrumStep,
   toggleLayerMute,
   unicornPop,
@@ -1336,5 +1341,58 @@ describe('Studio Storage (IndexedDB with In-Memory Fallback)', () => {
 
     const brokenJson = parseImportedSongText('{ "title": "Oops", "notes": [ ');
     expect(brokenJson.kind).toBe('error');
+  });
+
+  it('preserves 16-step subdivisions in syncDrum8CellInto16, checks both sections in songIsEmpty, and validates all 8 Pro Practice Classics', () => {
+    // 1. Editing an 8-step cell must preserve odd 16th-note subdivisions
+    const base16 = createDrumPattern16({
+      kick: [0, 8],
+      hihat: [0, 1, 2, 3, 5, 7, 15],
+    });
+    const syncedOn = syncDrum8CellInto16(base16, 'snare', 2, true); // 8-step 2 -> 16-step 4
+    expect(syncedOn.snare[4]).toBe(true);
+    expect(syncedOn.hihat[1]).toBe(true);
+    expect(syncedOn.hihat[3]).toBe(true);
+    expect(syncedOn.hihat[15]).toBe(true);
+
+    const syncedOff = syncDrum8CellInto16(syncedOn, 'hihat', 0, false); // turns off 0 & 1 only
+    expect(syncedOff.hihat[0]).toBe(false);
+    expect(syncedOff.hihat[1]).toBe(false);
+    expect(syncedOff.hihat[3]).toBe(true);
+    expect(syncedOff.hihat[15]).toBe(true);
+
+    // 2. songIsEmpty inspects BOTH Section A and Section B
+    const blank = createBlankSong();
+    expect(songIsEmpty(blank)).toBe(true);
+
+    // Add a kick in Section A, duplicate to B, switch to B, clear B, switch back to A, clear A
+    const withA = {
+      ...blank,
+      drumPattern: createDrumPattern({ kick: [0] }),
+    };
+    const withB = duplicateSectionAToB(withA);
+    expect(withB.activeSection).toBe('B');
+    const backToA = switchSongSection(withB, 'A');
+    const clearedAOnly = {
+      ...backToA,
+      drumPattern: createDrumPattern({}),
+      drumPattern16: createDrumPattern16({}),
+    };
+    // Section A is empty, but Section B still has the kick -> song is NOT empty!
+    expect(songIsEmpty(clearedAOnly)).toBe(false);
+
+    // 3. All 8 Pro Classics stay cleanly inside C4..C5 (60..72) with valid rhythms & proPack flag
+    expect(PRO_PRACTICE_SONGS).toHaveLength(8);
+    for (const song of PRO_PRACTICE_SONGS) {
+      expect(song.proPack).toBe(true);
+      expect(song.notes.length).toBeGreaterThanOrEqual(24);
+      for (const n of song.notes) {
+        expect(n.midiNote).toBeGreaterThanOrEqual(60);
+        expect(n.midiNote).toBeLessThanOrEqual(72);
+        expect(n.durationBeats).toBeGreaterThan(0);
+        expect(n.finger).toBeGreaterThanOrEqual(1);
+        expect(n.finger).toBeLessThanOrEqual(5);
+      }
+    }
   });
 });

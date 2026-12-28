@@ -1,4 +1,10 @@
-import type { BandVibe, DrumLane, SynthVoice } from '../core/types';
+import type {
+  BandMember,
+  BandVibe,
+  DrumLane,
+  MasterFxSettings,
+  SynthVoice,
+} from '../core/types';
 import { computeLoopBoundsSec, midiToFrequency } from './SampleProcessor';
 
 /** All 7 melodic synth patches matching iOS `MelodicVoice.swift`. */
@@ -23,7 +29,12 @@ export interface CustomSampleSlot {
 
 export interface MasterBus {
   input: GainNode;
+  memberBuses: Record<BandMember, GainNode>;
+  masterFilter: BiquadFilterNode | null;
   reverbSend: GainNode;
+  masterReverbTap: GainNode;
+  delayNode: DelayNode | null;
+  delayWet: GainNode | null;
   limiter: DynamicsCompressorNode;
   masterGain: GainNode;
   analyser: AnalyserNode | null;
@@ -223,8 +234,25 @@ export function createMasterBus(
   const input = ctx.createGain();
   input.gain.value = 1.0;
 
+  // Per-member mixer buses for independent Pro Jam volume sliders
+  const createMemberGain = () => {
+    const g = ctx.createGain();
+    g.gain.value = 1.0;
+    g.connect(input);
+    return g;
+  };
+  const memberBuses: Record<BandMember, GainNode> = {
+    dinoDrummer: createMemberGain(),
+    bassBear: createMemberGain(),
+    synthUnicorn: createMemberGain(),
+    sillyParrot: createMemberGain(),
+  };
+
   const reverbSend = ctx.createGain();
-  reverbSend.gain.value = 0.14;
+  reverbSend.gain.value = 0.14 * 0.45;
+
+  const masterReverbTap = ctx.createGain();
+  masterReverbTap.gain.value = 1.0;
 
   const limiter = ctx.createDynamicsCompressor();
   limiter.threshold.value = -4;
@@ -240,7 +268,28 @@ export function createMasterBus(
   const masterGain = ctx.createGain();
   masterGain.gain.value = 0.9;
 
-  input.connect(limiter);
+  // Musical low-pass filter sweep (wide open at 18 kHz by default)
+  let masterFilter: BiquadFilterNode | null = null;
+  let postFilterNode: AudioNode = input;
+  if (typeof ctx.createBiquadFilter === 'function') {
+    try {
+      masterFilter = ctx.createBiquadFilter();
+      masterFilter.type = 'lowpass';
+      masterFilter.frequency.value = 18000;
+      masterFilter.Q.value = 1.1;
+      input.connect(masterFilter);
+      postFilterNode = masterFilter;
+    } catch {
+      masterFilter = null;
+      postFilterNode = input;
+    }
+  }
+
+  postFilterNode.connect(limiter);
+  // Route reverb strictly AFTER member volume faders & master filter so 0%-volume tracks
+  // never leak into the reverb tail and filter sweeps shape reverb cleanly too!
+  postFilterNode.connect(masterReverbTap);
+  masterReverbTap.connect(reverbSend);
 
   // Subtle warm room reverb send matching DSPPrimitives.swift RoomReverb
   if (typeof ctx.createConvolver === 'function') {
@@ -251,6 +300,33 @@ export function createMasterBus(
       convolver.connect(limiter);
     } catch {
       // Skip reverb if unavailable in minimal AudioContext shim
+    }
+  }
+
+  // Tempo-synced Space Echo delay bus (dry by default: delayWet = 0)
+  let delayNode: DelayNode | null = null;
+  let delayWet: GainNode | null = null;
+  if (typeof ctx.createDelay === 'function') {
+    try {
+      delayNode = ctx.createDelay(1.5);
+      delayNode.delayTime.value = 0.375;
+      const delayFb = ctx.createGain();
+      delayFb.gain.value = 0.36;
+      const delayTone = ctx.createBiquadFilter();
+      delayTone.type = 'lowpass';
+      delayTone.frequency.value = 3200;
+      delayWet = ctx.createGain();
+      delayWet.gain.value = 0;
+
+      postFilterNode.connect(delayNode);
+      delayNode.connect(delayTone);
+      delayTone.connect(delayFb);
+      delayFb.connect(delayNode);
+      delayTone.connect(delayWet);
+      delayWet.connect(limiter);
+    } catch {
+      delayNode = null;
+      delayWet = null;
     }
   }
 
@@ -268,7 +344,18 @@ export function createMasterBus(
     masterGain.connect(destination);
   }
 
-  return { input, reverbSend, limiter, masterGain, analyser };
+  return {
+    input,
+    memberBuses,
+    masterFilter,
+    reverbSend,
+    masterReverbTap,
+    delayNode,
+    delayWet,
+    limiter,
+    masterGain,
+    analyser,
+  };
 }
 
 function safePanConnect(
@@ -850,6 +937,7 @@ export function startMelodicVoice(
 
   const stoppableNodes: AudioScheduledSourceNode[] = [];
   let released = false;
+  let stolen = false;
 
   // Build patch-specific oscillator / filter / sampler graph
   switch (patch) {
@@ -1190,7 +1278,7 @@ export function startMelodicVoice(
   }
 
   const releaseAt = (releaseTime?: number, releaseDuration = spec.release) => {
-    if (released) return;
+    if (released || stolen) return;
     released = true;
     const rt = Math.max(releaseTime ?? ctx.currentTime, t + 0.002);
     const fadeSec = Math.max(0.004, releaseDuration);
@@ -1220,6 +1308,35 @@ export function startMelodicVoice(
     }
   };
 
+  /** Immediately silences and stops a voice even if autoReleaseDurationSec already scheduled a later release. */
+  const stealAt = (stealTime?: number) => {
+    if (stolen) return;
+    stolen = true;
+    released = true;
+    const st = Math.max(stealTime ?? ctx.currentTime, t);
+    const fadeSec = 0.008;
+    try {
+      envGain.gain.cancelScheduledValues(st);
+      const currentVal =
+        typeof envGain.gain.value === 'number' && Number.isFinite(envGain.gain.value)
+          ? Math.max(0.0001, envGain.gain.value)
+          : Math.max(0.0001, voicePeakGain);
+      envGain.gain.setValueAtTime(currentVal, st);
+      envGain.gain.linearRampToValueAtTime(0, st + fadeSec);
+    } catch {
+      // Ignore scheduling errors on disposed contexts
+    }
+
+    const stopTime = st + fadeSec + 0.01;
+    for (const node of stoppableNodes) {
+      try {
+        node.stop(stopTime);
+      } catch {
+        // Node may already have finished or had an earlier stop scheduled
+      }
+    }
+  };
+
   if (params.autoReleaseDurationSec !== undefined) {
     const dur = Math.max(0.03, params.autoReleaseDurationSec);
     releaseAt(t + dur, spec.release);
@@ -1227,7 +1344,7 @@ export function startMelodicVoice(
 
   return {
     release: (time?: number) => releaseAt(time, spec.release),
-    steal: (time?: number) => releaseAt(time, 0.006),
+    steal: (time?: number) => stealAt(time),
   };
 }
 
@@ -1267,6 +1384,81 @@ export class SynthEngine {
 
   get masterInput(): GainNode {
     return this.bus.input;
+  }
+
+  getMemberBus(member: BandMember): GainNode {
+    return this.bus.memberBuses[member];
+  }
+
+  setMemberVolume(member: BandMember, volume: number): void {
+    const clamped = Math.min(1.0, Math.max(0, Number.isFinite(volume) ? volume : 1));
+    const gainParam = this.bus.memberBuses[member].gain;
+    const t = this.ctx.currentTime;
+    try {
+      if (typeof gainParam.setTargetAtTime === 'function') {
+        gainParam.setTargetAtTime(clamped, t, 0.015);
+      } else {
+        gainParam.value = clamped;
+      }
+    } catch {
+      gainParam.value = clamped;
+    }
+  }
+
+  setMasterFx(fx: Partial<MasterFxSettings>, bpm = 110): void {
+    const t = this.ctx.currentTime;
+    if (fx.filterCutoffHz !== undefined && this.bus.masterFilter) {
+      const freq = Math.min(18000, Math.max(400, fx.filterCutoffHz));
+      try {
+        if (typeof this.bus.masterFilter.frequency.setTargetAtTime === 'function') {
+          this.bus.masterFilter.frequency.setTargetAtTime(freq, t, 0.02);
+        } else {
+          this.bus.masterFilter.frequency.value = freq;
+        }
+      } catch {
+        this.bus.masterFilter.frequency.value = freq;
+      }
+    }
+
+    if (fx.reverbMix !== undefined) {
+      const rev = Math.min(0.6, Math.max(0, fx.reverbMix)) * 0.45;
+      try {
+        if (typeof this.bus.reverbSend.gain.setTargetAtTime === 'function') {
+          this.bus.reverbSend.gain.setTargetAtTime(rev, t, 0.025);
+        } else {
+          this.bus.reverbSend.gain.value = rev;
+        }
+      } catch {
+        this.bus.reverbSend.gain.value = rev;
+      }
+    }
+
+    if (fx.delayMix !== undefined && this.bus.delayWet) {
+      const wet = Math.min(0.5, Math.max(0, fx.delayMix));
+      try {
+        if (typeof this.bus.delayWet.gain.setTargetAtTime === 'function') {
+          this.bus.delayWet.gain.setTargetAtTime(wet, t, 0.025);
+        } else {
+          this.bus.delayWet.gain.value = wet;
+        }
+      } catch {
+        this.bus.delayWet.gain.value = wet;
+      }
+    }
+
+    if (this.bus.delayNode && Number.isFinite(bpm) && bpm > 0) {
+      // Dotted 8th echo synced cleanly to song BPM (classic pop/electronic groove delay!)
+      const delaySec = Math.min(1.2, Math.max(0.12, (60 / bpm) * 0.75));
+      try {
+        if (typeof this.bus.delayNode.delayTime.setTargetAtTime === 'function') {
+          this.bus.delayNode.delayTime.setTargetAtTime(delaySec, t, 0.03);
+        } else {
+          this.bus.delayNode.delayTime.value = delaySec;
+        }
+      } catch {
+        this.bus.delayNode.delayTime.value = delaySec;
+      }
+    }
   }
 
   get reverbSend(): GainNode {
@@ -1318,13 +1510,22 @@ export class SynthEngine {
     lane: DrumLane,
     vibe: BandVibe,
     velocity = 110,
-    time = this.ctx.currentTime
+    time = this.ctx.currentTime,
+    bypassMixer = false
   ): void {
-    triggerDrum(this.ctx, this.bus.input, lane, vibe, time, velocity);
+    const dest = bypassMixer ? this.bus.input : this.bus.memberBuses.dinoDrummer;
+    triggerDrum(this.ctx, dest, lane, vibe, time, velocity);
   }
 
   playCountInClick(beatIndex: number, time = this.ctx.currentTime): void {
     triggerCountInClick(this.ctx, this.bus.input, beatIndex, time);
+  }
+
+  private destinationForPatch(patch: MelodicPatch, bypassMixer = false): GainNode {
+    if (bypassMixer) return this.bus.input;
+    return patch === 'funkyBass' || patch === 'uprightBass'
+      ? this.bus.memberBuses.bassBear
+      : this.bus.memberBuses.synthUnicorn;
   }
 
   noteOn(
@@ -1332,7 +1533,8 @@ export class SynthEngine {
     patch: MelodicPatch,
     midiNote: number,
     velocity = 100,
-    time = this.ctx.currentTime
+    time = this.ctx.currentTime,
+    bypassMixer = false
   ): void {
     // Re-striking the same key steals the old voice smoothly (6 ms fade, zero click)
     const existing = this.activeVoices.get(voiceKey);
@@ -1357,14 +1559,19 @@ export class SynthEngine {
       }
     }
 
-    const handle = startMelodicVoice(this.ctx, this.bus.input, {
-      patch,
-      midiNote,
-      velocity,
-      startTime: time,
-      customSample: this.customSample,
-      reverbSend: this.bus.reverbSend,
-    });
+    const handle = startMelodicVoice(
+      this.ctx,
+      this.destinationForPatch(patch, bypassMixer),
+      {
+        patch,
+        midiNote,
+        velocity,
+        startTime: time,
+        customSample: this.customSample,
+        // Reverb is tapped post-memberBus & post-filter on MasterBus so zero-volume tracks never leak!
+        reverbSend: null,
+      }
+    );
     this.activeVoices.set(voiceKey, { handle, startedAt: time });
   }
 
@@ -1382,14 +1589,14 @@ export class SynthEngine {
     startTime: number,
     durationSec: number
   ): ActiveVoiceHandle {
-    return scheduleMelodicNote(this.ctx, this.bus.input, {
+    return scheduleMelodicNote(this.ctx, this.destinationForPatch(patch), {
       patch,
       midiNote,
       velocity,
       startTime,
       durationSec,
       customSample: this.customSample,
-      reverbSend: this.bus.reverbSend,
+      reverbSend: null,
     });
   }
 

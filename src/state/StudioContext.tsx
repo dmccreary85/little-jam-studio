@@ -19,6 +19,7 @@ import {
 import {
   ALL_BAND_MEMBERS,
   BandMemberMeta,
+  DRUM_STEP_COUNT_16,
   MAX_PARROT_CLIPS,
   SfxPadMeta,
   SurpriseBeatGenerator,
@@ -28,18 +29,27 @@ import {
   adoptStrayNotes,
   clampBpm,
   cloneDrumPattern,
+  cloneDrumPattern16,
+  collapseDrum16To8,
   createBlankSong,
   createEmptyDrumPattern,
+  createEmptyDrumPattern16,
   createLayer,
   createStarterSong,
   deleteLayer,
   deleteNote,
   deleteParrotClip,
   dinoStomp,
+  duplicateSectionAToB,
+  expandDrum8To16,
   generateId,
+  getActiveDrumPattern16,
+  getMasterFxSettings,
   getSelectedParrotClip,
   hasRoomForParrotClip,
+  hasSectionBContent,
   isMemberAudible,
+  isMidiInScale,
   layersForMember,
   notesForMember,
   nudgeLayer,
@@ -47,8 +57,12 @@ import {
   selectParrotClip,
   songHasContentForMember,
   swapLayerVoice,
+  switchSongSection,
+  syncDrum8CellInto16,
+  toggleDrum16Step,
   toggleDrumStep,
   toggleLayerMute,
+  updateNoteEvent,
   updateParrotClip,
   wrappedBeat,
   type SfxPadMetaInfo,
@@ -85,7 +99,9 @@ import type {
   CustomSampleMetadata,
   DrumLane,
   DrumPattern,
+  DrumResolution,
   FreePlayLayer,
+  MasterFxSettings,
   NoteEvent,
   ParrotClipEntry,
   ParrotDraft,
@@ -93,11 +109,15 @@ import type {
   ProducerActionEvent,
   ProducerMissionId,
   ProducerMissionState,
+  RecordQuantizeMode,
   RecordingOutcome,
   SavedSampleRecord,
+  ScaleId,
   SfxPadId,
   SongProject,
+  SongSectionId,
   StarterGroove,
+  StudioTier,
   SynthVoice,
   TrackLayer,
 } from '../core/types';
@@ -105,9 +125,26 @@ import type {
 // MARK: - Undo, Toast & Onboarding Types
 
 type MemberUndoSnapshot =
-  | { member: 'dinoDrummer'; drumPattern: DrumPattern }
-  | { member: 'bassBear'; notes: NoteEvent[]; layers: TrackLayer[] }
-  | { member: 'synthUnicorn'; notes: NoteEvent[]; layers: TrackLayer[] }
+  | {
+      member: 'dinoDrummer';
+      section: SongSectionId;
+      drumPattern: DrumPattern;
+      drumPattern16?: DrumPattern;
+      drumResolution?: DrumResolution;
+      swingAmount?: number;
+    }
+  | {
+      member: 'bassBear';
+      section: SongSectionId;
+      notes: NoteEvent[];
+      layers: TrackLayer[];
+    }
+  | {
+      member: 'synthUnicorn';
+      section: SongSectionId;
+      notes: NoteEvent[];
+      layers: TrackLayer[];
+    }
   | {
       member: 'sillyParrot';
       parrotClips: ParrotClipEntry[];
@@ -136,7 +173,30 @@ export interface StudioOnboardingState {
 
 const MAX_UNDO_STEPS = 10;
 const ONBOARDING_STORAGE_KEY = 'mb_onboard_v1';
+const STUDIO_TIER_STORAGE_KEY = 'little_jam_tier_v1';
 const DRAFT_AUTOSAVE_DEBOUNCE_MS = 800;
+
+function loadStudioTier(): StudioTier {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return 'little';
+  }
+  try {
+    return window.localStorage.getItem(STUDIO_TIER_STORAGE_KEY) === 'pro'
+      ? 'pro'
+      : 'little';
+  } catch {
+    return 'little';
+  }
+}
+
+function saveStudioTier(tier: StudioTier): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(STUDIO_TIER_STORAGE_KEY, tier);
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
 
 const EMPTY_UNDO_STACKS: UndoStacks = {
   dinoDrummer: [],
@@ -213,6 +273,8 @@ export interface StudioContextValue {
   // Navigation & Modal State
   activeTab: AppTab;
   setActiveTab: (tab: AppTab) => void;
+  studioTier: StudioTier;
+  setStudioTier: (tier: StudioTier) => void;
   modals: StudioModalState;
   openSongsModal: () => void;
   openSaveModal: () => void;
@@ -263,6 +325,30 @@ export interface StudioContextValue {
   triggerNoteOff: (member: BandMember, midiNote: number) => void;
   setSynthVoice: (voice: SynthVoice) => void;
   toggleMuteMember: (member: BandMember) => void;
+  toggleSoloMember: (member: BandMember) => void;
+  setMemberVolumeAction: (member: BandMember, volume: number) => void;
+  setMasterFxAction: (patch: Partial<MasterFxSettings>) => void;
+  setDrumResolutionAction: (res: DrumResolution) => void;
+  toggleDrum16Cell: (lane: DrumLane, step: number) => void;
+  applyProDrumPreset: (pattern16: DrumPattern, name: string, swing?: number) => void;
+  setSwingAmountAction: (swing: number) => void;
+  toggleMetronomeAction: () => void;
+  setRecordQuantizeAction: (mode: RecordQuantizeMode) => void;
+  proScale: ScaleId;
+  setProScale: (scale: ScaleId) => void;
+  proScaleLock: boolean;
+  setProScaleLock: (locked: boolean) => void;
+  switchSectionAction: (
+    target: SongSectionId,
+    options?: { copyCurrentIfEmpty?: boolean }
+  ) => void;
+  duplicateAToBAction: () => void;
+  toggleSectionChainAction: () => void;
+  updateNoteAction: (
+    member: BandMember,
+    noteID: string,
+    patch: { startBeat?: number; durationBeats?: number; midiNote?: number }
+  ) => void;
   clearMemberTrack: (member: BandMember) => void;
   triggerFourBarRecord: (member: BandMember) => void;
   finishRecordingEarly: () => void;
@@ -369,21 +455,30 @@ function captureMemberSnapshot(
   project: SongProject,
   member: BandMember
 ): MemberUndoSnapshot {
+  const section: SongSectionId = project.activeSection ?? 'A';
   switch (member) {
     case 'dinoDrummer':
       return {
         member: 'dinoDrummer',
+        section,
         drumPattern: cloneDrumPattern(project.drumPattern),
+        drumPattern16: project.drumPattern16
+          ? cloneDrumPattern16(project.drumPattern16)
+          : undefined,
+        drumResolution: project.drumResolution,
+        swingAmount: project.swingAmount,
       };
     case 'bassBear':
       return {
         member: 'bassBear',
+        section,
         notes: deepClone(project.bassNotes),
         layers: deepClone(project.bassLayers),
       };
     case 'synthUnicorn':
       return {
         member: 'synthUnicorn',
+        section,
         notes: deepClone(project.synthNotes),
         layers: deepClone(project.synthLayers),
       };
@@ -407,6 +502,11 @@ function applyMemberSnapshot(
       return {
         ...project,
         drumPattern: cloneDrumPattern(snap.drumPattern),
+        drumPattern16: snap.drumPattern16
+          ? cloneDrumPattern16(snap.drumPattern16)
+          : expandDrum8To16(snap.drumPattern),
+        drumResolution: snap.drumResolution ?? project.drumResolution,
+        swingAmount: snap.swingAmount ?? project.swingAmount,
         updatedAt: now,
       };
     case 'bassBear':
@@ -449,6 +549,11 @@ export function StudioProvider({
   );
 
   const [activeTab, setActiveTabState] = useState<AppTab>('studio');
+  const [studioTier, setStudioTierState] = useState<StudioTier>(() =>
+    loadStudioTier()
+  );
+  const [proScale, setProScaleState] = useState<ScaleId>('free');
+  const [proScaleLock, setProScaleLockState] = useState<boolean>(false);
   const [project, setProjectState] = useState<SongProject>(() => dinoStomp());
   const [selectedMember, setSelectedMemberState] =
     useState<BandMember>('dinoDrummer');
@@ -505,6 +610,12 @@ export function StudioProvider({
   snapshotRef.current = audioSnapshot;
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
+  const studioTierRef = useRef(studioTier);
+  studioTierRef.current = studioTier;
+  const proScaleRef = useRef(proScale);
+  proScaleRef.current = proScale;
+  const proScaleLockRef = useRef(proScaleLock);
+  proScaleLockRef.current = proScaleLock;
   const modalsRef = useRef(modals);
   modalsRef.current = modals;
   const samplerEmojiRef = useRef(samplerEmoji);
@@ -997,9 +1108,15 @@ export function StudioProvider({
           }
           const prev = projectRef.current;
           pushUndo('dinoDrummer', prev);
+          const is16 = outcome.pattern.kick.length === DRUM_STEP_COUNT_16;
           applyProject({
             ...prev,
-            drumPattern: cloneDrumPattern(outcome.pattern),
+            drumPattern: is16
+              ? collapseDrum16To8(outcome.pattern)
+              : cloneDrumPattern(outcome.pattern),
+            drumPattern16: is16
+              ? cloneDrumPattern16(outcome.pattern)
+              : expandDrum8To16(outcome.pattern),
             updatedAt: new Date().toISOString(),
           });
           showToast('🦖 Beat locked in!');
@@ -1392,13 +1509,20 @@ export function StudioProvider({
       const prev = projectRef.current;
       pushUndo('dinoDrummer', prev);
       const nextPattern = toggleDrumStep(prev.drumPattern, lane, step);
+      const next16 = syncDrum8CellInto16(
+        getActiveDrumPattern16(prev),
+        lane,
+        step,
+        nextPattern[lane][step]
+      );
       applyProject({
         ...prev,
         drumPattern: nextPattern,
+        drumPattern16: next16,
         updatedAt: new Date().toISOString(),
       });
       if (nextPattern[lane][step]) {
-        audioEngine.playDrum(lane, 100);
+        audioEngine.playDrum(lane, 100, { recordable: false });
         pulseMember('dinoDrummer');
       }
     },
@@ -1414,9 +1538,10 @@ export function StudioProvider({
     applyProject({
       ...prev,
       drumPattern: nextPattern,
+      drumPattern16: expandDrum8To16(nextPattern),
       updatedAt: new Date().toISOString(),
     });
-    audioEngine.playDrum('kick', 112);
+    audioEngine.playDrum('kick', 112, { recordable: false });
     pulseMember('dinoDrummer');
     showToast('🎲 Fresh surprise beat!');
   }, [applyProject, audioEngine, markDidPlay, pulseMember, pushUndo, showToast]);
@@ -1496,6 +1621,250 @@ export function StudioProvider({
     [applyProject, dispatchProducerEvent]
   );
 
+  const setStudioTier = useCallback(
+    (nextTier: StudioTier) => {
+      setStudioTierState(nextTier);
+      saveStudioTier(nextTier);
+      showToast(
+        nextTier === 'pro'
+          ? '🎛️ Pro Jam (Ages 7–10) unlocked!'
+          : '🧸 Switched to Little Jam (Ages 4–6)'
+      );
+    },
+    [showToast]
+  );
+
+  const toggleSoloMember = useCallback(
+    (member: BandMember) => {
+      const prev = projectRef.current;
+      const nextSolo = prev.soloMember === member ? null : member;
+      applyProject({
+        ...prev,
+        soloMember: nextSolo,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [applyProject]
+  );
+
+  const setMemberVolumeAction = useCallback(
+    (member: BandMember, volume: number) => {
+      const clamped = Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 1));
+      audioEngine.setMemberVolume?.(member, clamped);
+      const prev = projectRef.current;
+      applyProject({
+        ...prev,
+        memberVolumes: {
+          ...(prev.memberVolumes ?? {}),
+          [member]: clamped,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [applyProject, audioEngine]
+  );
+
+  const setMasterFxAction = useCallback(
+    (patch: Partial<MasterFxSettings>) => {
+      const prev = projectRef.current;
+      const nextFx: MasterFxSettings = {
+        ...getMasterFxSettings(prev),
+        ...patch,
+      };
+      audioEngine.setMasterFx?.(nextFx);
+      applyProject({
+        ...prev,
+        fxSettings: nextFx,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [applyProject, audioEngine]
+  );
+
+  const setDrumResolutionAction = useCallback(
+    (res: DrumResolution) => {
+      const prev = projectRef.current;
+      const next16 =
+        prev.drumPattern16 && prev.drumPattern16.kick.length === DRUM_STEP_COUNT_16
+          ? cloneDrumPattern16(prev.drumPattern16)
+          : expandDrum8To16(prev.drumPattern);
+      applyProject({
+        ...prev,
+        drumResolution: res,
+        drumPattern16: next16,
+        drumPattern: res === 8 ? collapseDrum16To8(next16) : prev.drumPattern,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [applyProject]
+  );
+
+  const toggleDrum16Cell = useCallback(
+    (lane: DrumLane, step: number) => {
+      void audioEngine.unlock();
+      markDidPlay();
+      const prev = projectRef.current;
+      pushUndo('dinoDrummer', prev);
+      const current16 = getActiveDrumPattern16(prev);
+      const next16 = toggleDrum16Step(current16, lane, step);
+      applyProject({
+        ...prev,
+        drumResolution: 16,
+        drumPattern16: next16,
+        drumPattern: collapseDrum16To8(next16),
+        updatedAt: new Date().toISOString(),
+      });
+      if (next16[lane][step]) {
+        audioEngine.playDrum(lane, step % 2 === 1 ? 88 : 104, {
+          recordable: false,
+        });
+        pulseMember('dinoDrummer');
+      }
+    },
+    [applyProject, audioEngine, markDidPlay, pulseMember, pushUndo]
+  );
+
+  const applyProDrumPreset = useCallback(
+    (pattern16: DrumPattern, name: string, swing?: number) => {
+      void audioEngine.unlock();
+      markDidPlay();
+      const prev = projectRef.current;
+      pushUndo('dinoDrummer', prev);
+      const cloned = cloneDrumPattern16(pattern16);
+      applyProject({
+        ...prev,
+        drumResolution: 16,
+        drumPattern16: cloned,
+        drumPattern: collapseDrum16To8(cloned),
+        swingAmount: swing !== undefined ? swing : prev.swingAmount,
+        updatedAt: new Date().toISOString(),
+      });
+      audioEngine.playDrum('kick', 112, { recordable: false });
+      pulseMember('dinoDrummer');
+      showToast(`🥁 Loaded ${name} 16-step beat!`);
+    },
+    [applyProject, audioEngine, markDidPlay, pulseMember, pushUndo, showToast]
+  );
+
+  const setSwingAmountAction = useCallback(
+    (swing: number) => {
+      const clamped = Math.min(0.5, Math.max(0, Number.isFinite(swing) ? swing : 0));
+      const prev = projectRef.current;
+      applyProject({
+        ...prev,
+        swingAmount: clamped,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [applyProject]
+  );
+
+  const toggleMetronomeAction = useCallback(() => {
+    const prev = projectRef.current;
+    const next = !prev.metronomeEnabled;
+    applyProject({
+      ...prev,
+      metronomeEnabled: next,
+      updatedAt: new Date().toISOString(),
+    });
+    showToast(next ? '🥁 Metronome click ON' : 'Metronome click OFF');
+  }, [applyProject, showToast]);
+
+  const setRecordQuantizeAction = useCallback(
+    (mode: RecordQuantizeMode) => {
+      const prev = projectRef.current;
+      applyProject({
+        ...prev,
+        recordQuantize: mode,
+        updatedAt: new Date().toISOString(),
+      });
+    },
+    [applyProject]
+  );
+
+  const setProScale = useCallback((nextScale: ScaleId) => {
+    proScaleRef.current = nextScale;
+    setProScaleState(nextScale);
+    if (nextScale === 'free') {
+      proScaleLockRef.current = false;
+      setProScaleLockState(false);
+    }
+  }, []);
+
+  const setProScaleLock = useCallback((locked: boolean) => {
+    const effective = proScaleRef.current === 'free' ? false : locked;
+    proScaleLockRef.current = effective;
+    setProScaleLockState(effective);
+  }, []);
+
+  const switchSectionAction = useCallback(
+    (target: SongSectionId, options?: { copyCurrentIfEmpty?: boolean }) => {
+      if ((projectRef.current.activeSection ?? 'A') === target) return;
+      if (snapshotRef.current.recordingMember) {
+        audioEngine.finishRecordingEarly();
+      }
+      const prev = projectRef.current;
+      if ((prev.activeSection ?? 'A') === target) return;
+      const next = switchSongSection(prev, target, options);
+      applyProject(next);
+      showToast(
+        target === 'B'
+          ? '🎼 Editing Section B (Chorus / Part 2)'
+          : '🎼 Editing Section A (Verse / Part 1)'
+      );
+    },
+    [applyProject, audioEngine, showToast]
+  );
+
+  const duplicateAToBAction = useCallback(() => {
+    if (snapshotRef.current.recordingMember) {
+      audioEngine.finishRecordingEarly();
+    }
+    const prev = projectRef.current;
+    const next = duplicateSectionAToB(prev);
+    applyProject(next);
+    showToast('✨ Copied Section A → B and turned on A → B Song Chain!');
+  }, [applyProject, audioEngine, showToast]);
+
+  const toggleSectionChainAction = useCallback(() => {
+    const prevBefore = projectRef.current;
+    const isChaining = prevBefore.sectionPlayback === 'chainAB';
+    if (!isChaining && !hasSectionBContent(prevBefore)) {
+      if (snapshotRef.current.recordingMember) {
+        audioEngine.finishRecordingEarly();
+      }
+      const next = duplicateSectionAToB(projectRef.current);
+      applyProject(next);
+      showToast('✨ Created Section B from A — now playing A → B!');
+      return;
+    }
+    const prev = projectRef.current;
+    const nextMode = isChaining ? 'loopActive' : 'chainAB';
+    applyProject({
+      ...prev,
+      sectionPlayback: nextMode,
+      updatedAt: new Date().toISOString(),
+    });
+    showToast(
+      nextMode === 'chainAB'
+        ? '🔁 Song Chain ON: plays Part A → Part B!'
+        : `🔁 Looping Part ${prev.activeSection ?? 'A'} only`
+    );
+  }, [applyProject, audioEngine, showToast]);
+
+  const updateNoteAction = useCallback(
+    (
+      member: BandMember,
+      noteID: string,
+      patch: { startBeat?: number; durationBeats?: number; midiNote?: number }
+    ) => {
+      const prev = projectRef.current;
+      pushUndo(member, prev);
+      applyProject(updateNoteEvent(prev, member, noteID, patch));
+    },
+    [applyProject, pushUndo]
+  );
+
   const clearMemberTrack = useCallback(
     (member: BandMember) => {
       const prev = projectRef.current;
@@ -1507,6 +1876,7 @@ export function StudioProvider({
           updated = {
             ...prev,
             drumPattern: createEmptyDrumPattern(),
+            drumPattern16: createEmptyDrumPattern16(),
             updatedAt: now,
           };
           break;
@@ -2324,13 +2694,28 @@ export function StudioProvider({
     [audioEngine, showToast]
   );
 
-  // Undo Actions
+  // Undo Actions (section-scoped for Drums/Bass/Synth so Section A undo never clobbers Section B)
   const canUndo = useCallback(
-    (member: BandMember) =>
-      undoStacks[member].length > 0 ||
-      audioSnapshot.recordingMember === member ||
-      (member === 'sillyParrot' && audioSnapshot.isRecordingParrot),
-    [audioSnapshot.isRecordingParrot, audioSnapshot.recordingMember, undoStacks]
+    (member: BandMember) => {
+      if (audioSnapshot.recordingMember === member) return true;
+      if (member === 'sillyParrot' && audioSnapshot.isRecordingParrot) {
+        return true;
+      }
+      const stack = undoStacks[member];
+      if (member === 'sillyParrot') {
+        return stack.length > 0;
+      }
+      const activeSection: SongSectionId = project.activeSection ?? 'A';
+      return stack.some(
+        (snap) => snap.member !== 'sillyParrot' && snap.section === activeSection
+      );
+    },
+    [
+      audioSnapshot.isRecordingParrot,
+      audioSnapshot.recordingMember,
+      project.activeSection,
+      undoStacks,
+    ]
   );
 
   const undoMember = useCallback(
@@ -2350,10 +2735,29 @@ export function StudioProvider({
       const stack = prevStacks[member];
       if (stack.length === 0) return;
 
-      const snap = stack[stack.length - 1];
+      const activeSection: SongSectionId =
+        projectRef.current.activeSection ?? 'A';
+      let matchIdx = -1;
+      for (let i = stack.length - 1; i >= 0; i -= 1) {
+        const candidate = stack[i];
+        if (
+          candidate.member === 'sillyParrot' ||
+          candidate.section === activeSection
+        ) {
+          matchIdx = i;
+          break;
+        }
+      }
+      if (matchIdx < 0) return;
+
+      const snap = stack[matchIdx];
+      const nextMemberStack = [
+        ...stack.slice(0, matchIdx),
+        ...stack.slice(matchIdx + 1),
+      ];
       const nextStacks: UndoStacks = {
         ...prevStacks,
-        [member]: stack.slice(0, -1),
+        [member]: nextMemberStack,
       };
       resetUndoStacks(nextStacks);
 
@@ -2669,6 +3073,14 @@ export function StudioProvider({
           }
           const base = member === 'bassBear' ? 36 : 60;
           const midi = base + semitone;
+          if (
+            studioTierRef.current === 'pro' &&
+            proScaleRef.current !== 'free' &&
+            proScaleLockRef.current &&
+            !isMidiInScale(proScaleRef.current, midi)
+          ) {
+            return;
+          }
           heldKeyToNote.set(e.code, { member, midi });
           triggerNoteOn(member, midi, member === 'bassBear' ? 112 : 108);
         }
@@ -2711,6 +3123,8 @@ export function StudioProvider({
   const value: StudioContextValue = {
     activeTab,
     setActiveTab,
+    studioTier,
+    setStudioTier,
     modals,
     openSongsModal,
     openSaveModal,
@@ -2748,6 +3162,23 @@ export function StudioProvider({
     triggerNoteOff,
     setSynthVoice,
     toggleMuteMember,
+    toggleSoloMember,
+    setMemberVolumeAction,
+    setMasterFxAction,
+    setDrumResolutionAction,
+    toggleDrum16Cell,
+    applyProDrumPreset,
+    setSwingAmountAction,
+    toggleMetronomeAction,
+    setRecordQuantizeAction,
+    proScale,
+    setProScale,
+    proScaleLock,
+    setProScaleLock,
+    switchSectionAction,
+    duplicateAToBAction,
+    toggleSectionChainAction,
+    updateNoteAction,
     clearMemberTrack,
     triggerFourBarRecord,
     finishRecordingEarly,

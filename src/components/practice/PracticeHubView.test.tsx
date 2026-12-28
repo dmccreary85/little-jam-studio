@@ -4,8 +4,17 @@ import {
   INITIAL_AUDIO_ENGINE_SNAPSHOT,
   type IStudioAudioEngine,
 } from '../../core/audioContract';
-import { PRACTICE_SONGS } from '../../core/practiceSongs';
+import {
+  ALL_BUILTIN_PRACTICE_SONGS,
+  getPracticeSongById,
+  PRACTICE_SONGS,
+  PRO_PRACTICE_SONGS,
+} from '../../core/practiceSongs';
 import { PRODUCER_MISSIONS } from '../../core/producerMissions';
+import {
+  deleteCustomPracticeSong,
+  listCustomPracticeSongs,
+} from '../../core/storage';
 import { PracticeHubView } from './PracticeHubView';
 
 function createMockAudioEngine(): IStudioAudioEngine {
@@ -372,5 +381,156 @@ describe('PracticeHubView', () => {
         delete (navigator as unknown as Record<string, unknown>).clipboard;
       }
     }
+  });
+
+  it('unlocks all 8 Pro Challenge songs, Pro (8) filter, and SVG TrebleStaffStrip in Pro Jam mode', async () => {
+    // Clean any custom songs persisted by prior tests so the 24 built-in count is exact
+    for (const saved of await listCustomPracticeSongs()) {
+      await deleteCustomPracticeSong(saved.id);
+    }
+
+    expect(PRACTICE_SONGS).toHaveLength(16);
+    expect(PRO_PRACTICE_SONGS).toHaveLength(8);
+    expect(ALL_BUILTIN_PRACTICE_SONGS).toHaveLength(24);
+
+    for (const song of PRO_PRACTICE_SONGS) {
+      expect(song.proPack).toBe(true);
+      expect(song.notes.length).toBeGreaterThanOrEqual(20);
+      expect(getPracticeSongById(song.id)?.title).toBe(song.title);
+      for (const note of song.notes) {
+        expect(note.midiNote).toBeGreaterThanOrEqual(60);
+        expect(note.midiNote).toBeLessThanOrEqual(72);
+        expect(note.durationBeats).toBeGreaterThan(0);
+        expect(note.finger).toBeGreaterThanOrEqual(1);
+        expect(note.finger).toBeLessThanOrEqual(5);
+      }
+    }
+
+    const engine = createMockAudioEngine();
+    const { container } = render(
+      <PracticeHubView vibe="showtime" studioTier="pro" audioEngine={engine} />
+    );
+
+    expect(
+      screen.getByText(/Song Coach · 24 Songs \(incl\. 8 Pro Classics\)/i)
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByText(/Song Coach · 24 Songs \(incl\. 8 Pro Classics\)/i)
+      );
+    });
+
+    expect(screen.getByRole('radio', { name: /All \(24\)/i })).toBeTruthy();
+    const proPill = screen.getByRole('radio', { name: /Pro \(8\)/i });
+    expect(proPill).toBeTruthy();
+
+    // Filter to the 8 Pro Classics and verify all 8 render
+    fireEvent.click(proPill);
+    for (const song of PRO_PRACTICE_SONGS) {
+      expect(
+        screen.getByRole('option', {
+          name: (label) => label.includes(song.title),
+        })
+      ).toBeTruthy();
+    }
+    expect(screen.queryByText(/Hot Cross Buns/i)).toBeNull();
+
+    // Select Für Elise and verify SVG TrebleStaffStrip renders cleanly with active note
+    fireEvent.click(screen.getByRole('option', { name: /Für Elise/i }));
+    const staffStrip = screen.getByLabelText('Treble clef sheet music strip');
+    expect(staffStrip).toBeTruthy();
+    expect(container.querySelector('.sc-staff-svg')).toBeTruthy();
+    expect(
+      container.querySelector('[data-staff-active="true"]')
+    ).toBeTruthy();
+  });
+
+  it('renders Pro timing HUD, accuracy & streak tracking, gold stars, Click toggle, and Staff toggle cleanly', async () => {
+    const engine = createMockAudioEngine();
+    render(
+      <PracticeHubView vibe="cozyCraft" studioTier="pro" audioEngine={engine} />
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByText(/Song Coach · 24 Songs \(incl\. 8 Pro Classics\)/i)
+      );
+    });
+
+    // Staff toggle starts ON in Pro mode and hides/shows the treble staff cleanly
+    const staffBtn = screen.getByRole('button', { name: /Staff/i });
+    expect(staffBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText('Treble clef sheet music strip')).toBeTruthy();
+
+    fireEvent.click(staffBtn);
+    expect(staffBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByLabelText('Treble clef sheet music strip')).toBeNull();
+
+    fireEvent.click(staffBtn);
+    expect(staffBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText('Treble clef sheet music strip')).toBeTruthy();
+
+    // Practice metronome Click toggle appears in Pro mode
+    const clickBtn = screen.getByRole('button', { name: /Click/i });
+    expect(clickBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(clickBtn);
+    expect(clickBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Live Pro HUD shows initial streak & accuracy
+    expect(screen.getByLabelText('Combo streak 0x')).toBeTruthy();
+    expect(screen.getByLabelText('Accuracy ready')).toBeTruthy();
+
+    // Play first two notes of Twinkle Twinkle (C4, C4 -> KeyA, KeyA) cleanly
+    fireEvent.keyDown(window, { code: 'KeyA' });
+    fireEvent.keyUp(window, { code: 'KeyA' });
+    fireEvent.keyDown(window, { code: 'KeyA' });
+    fireEvent.keyUp(window, { code: 'KeyA' });
+
+    expect(screen.getByLabelText('Combo streak 2x')).toBeTruthy();
+    expect(screen.getByLabelText('Accuracy 100 percent')).toBeTruthy();
+    expect(screen.getByText(/Perfect!/i)).toBeTruthy();
+
+    // Wrong key on note 3 (G4) gently resets streak without blocking, then G4 advances with 67% first-try accuracy
+    fireEvent.keyDown(window, { code: 'KeyS' }); // D4 (wrong)
+    fireEvent.keyUp(window, { code: 'KeyS' });
+    expect(screen.getByLabelText('Combo streak 0x')).toBeTruthy();
+
+    fireEvent.keyDown(window, { code: 'KeyG' }); // G4 (correct)
+    fireEvent.keyUp(window, { code: 'KeyG' });
+    expect(screen.getByLabelText('Combo streak 1x')).toBeTruthy();
+    expect(screen.getByLabelText('Accuracy 67 percent')).toBeTruthy();
+
+    // Finish remaining 11 notes of Twinkle Twinkle to verify celebratory 3-Gold-Star summary card
+    for (const code of [
+      'KeyG',
+      'KeyH',
+      'KeyH',
+      'KeyG',
+      'KeyF',
+      'KeyF',
+      'KeyD',
+      'KeyD',
+      'KeyS',
+      'KeyS',
+      'KeyA',
+    ]) {
+      fireEvent.keyDown(window, { code });
+      fireEvent.keyUp(window, { code });
+    }
+    expect(screen.getByLabelText('3 out of 3 gold stars')).toBeTruthy();
+    expect(screen.getByText('93%')).toBeTruthy();
+    expect(screen.getByText(/Gold Star Performance!/i)).toBeTruthy();
+
+    // Switch to Keep Going, restart, press Play, and nail beat-0 C4 with Perfect timing
+    fireEvent.click(screen.getByRole('button', { name: /Restart/i }));
+    fireEvent.click(screen.getByRole('radio', { name: /Keep Going/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Play/i }));
+
+    fireEvent.keyDown(window, { code: 'KeyA' });
+    fireEvent.keyUp(window, { code: 'KeyA' });
+    expect(screen.getByLabelText('Combo streak 1x')).toBeTruthy();
+    expect(screen.getByLabelText('Accuracy 100 percent')).toBeTruthy();
+    expect(screen.getByText('1 / 14')).toBeTruthy();
   });
 });

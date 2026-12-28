@@ -107,6 +107,13 @@ function createMockAudioContext(sampleRate = 44100) {
     stop: ReturnType<typeof vi.fn>;
   }> = [];
 
+  const createdOscs: Array<{
+    type: string;
+    frequency: ReturnType<typeof makeParam>;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }> = [];
+
   const ctx = {
     sampleRate,
     currentTime: 0,
@@ -126,13 +133,17 @@ function createMockAudioContext(sampleRate = 44100) {
       } as unknown as AudioBuffer;
     },
     createGain: () => makeNode({ gain: makeParam(1) }),
-    createOscillator: () =>
-      makeNode({
+    createOscillator: () => {
+      const osc = makeNode({
         type: 'sine',
         frequency: makeParam(440),
         start: vi.fn(),
         stop: vi.fn(),
-      }),
+      });
+      createdOscs.push(osc);
+      return osc;
+    },
+    createDelay: () => makeNode({ delayTime: makeParam(0) }),
     createBiquadFilter: () =>
       makeNode({
         type: 'lowpass',
@@ -172,7 +183,7 @@ function createMockAudioContext(sampleRate = 44100) {
       }),
   };
 
-  return { ctx: ctx as unknown as BaseAudioContext, createdSources };
+  return { ctx: ctx as unknown as BaseAudioContext, createdSources, createdOscs };
 }
 
 afterEach(() => {
@@ -1157,5 +1168,39 @@ describe('WebStudioAudioEngine — P0 Count-In Snap, Unlock Recovery, Mic Permis
       }
       vi.unstubAllGlobals();
     }
+  });
+
+  it('steals autoReleaseDurationSec melodic voices immediately on Stop and ignores non-recordable drum auditions', async () => {
+    // 1. scheduleMelodicNote.steal() stops voices even if an auto-release was pre-scheduled
+    const { ctx, createdOscs } = createMockAudioContext(44100);
+    const bus = createMasterBus(ctx, ctx.destination, true);
+    const handle = scheduleMelodicNote(ctx, bus.input, {
+      patch: 'sparkleKeytar',
+      midiNote: 64,
+      velocity: 100,
+      startTime: 0.1,
+      durationSec: 2.0,
+    });
+    expect(createdOscs.length).toBeGreaterThan(0);
+    const stopCallsBefore = createdOscs[0].stop.mock.calls.length;
+    handle.steal(0.15);
+    expect(createdOscs[0].stop.mock.calls.length).toBeGreaterThan(stopCallsBefore);
+
+    // 2. Non-recordable drum auditions (step-grid edits / Practice metronome) never pollute active drum recording
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T00:00:00.000Z'));
+    const engine = createStudioAudioEngine();
+    engine.setProject(createBlankSong('showtime', 120));
+
+    await engine.startFourBarRecording('dinoDrummer');
+    vi.advanceTimersByTime(2100); // past 4-beat count-in
+    engine.playDrum('snare', 100, { recordable: false });
+    expect(engine.getState().recordingNoteCount).toBe(0);
+
+    engine.playDrum('kick', 110); // default recordable = true
+    expect(engine.getState().recordingNoteCount).toBe(1);
+    engine.cancelRecording();
+    engine.dispose();
+    vi.useRealTimers();
   });
 });

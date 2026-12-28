@@ -1,0 +1,875 @@
+/* ==========================================================================
+   Pro Jam (Ages 7-10) Beat Lab, 2-Octave Scale Keyboard, Master FX & Piano Roll
+   Harmonizes with Little Jam Studio's chunky ink-bordered Showtime & Cozy Craft tokens
+   ========================================================================== */
+
+/* Shared Pro Control Strip Primitives */
+.pro-lab-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--card-secondary) 82%, #FFFFFF);
+  border: 2px solid rgba(30, 35, 56, 0.34);
+  flex-shrink: 0;
+}
+
+.studio-root[data-vibe='cozyCraft'] .pro-lab-bar {
+  border-color: rgba(45, 36, 30, 0.32);
+}
+
+.pro-lab-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.pro-lab-group--scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+
+.pro-lab-group--scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.pro-lab-label {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  letter-spacing: 0.01em;
+}
+
+.pro-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--card-surface);
+  border: 1.8px solid var(--ink);
+  box-shadow: 0 2px 0 rgba(30, 35, 56, 0.2);
+  flex-shrink: 0;
+}
+
+.pro-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.72rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.pro-seg-btn:hover {
+  color: var(--ink);
+  background: rgba(30, 35, 56, 0.06);
+}
+
+.pro-seg-btn.is-active {
+  background: #6366F1;
+  border-color: var(--ink);
+  color: #FFFFFF;
+}
+
+.pro-seg-btn.is-active--warm {
+  background: #FDE047;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pro-seg-btn.is-active--mint {
+  background: #34D399;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pro-seg-btn.is-active--sky {
+  background: #38BDF8;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pro-seg-btn.is-active--coral {
+  background: #FF5E7E;
+  border-color: var(--ink);
+  color: #FFFFFF;
+}
+
+.pro-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1.8px solid var(--ink);
+  background: var(--card-surface);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.73rem;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 var(--ink);
+  touch-action: manipulation;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.12s ease;
+}
+
+.pro-pill-btn:hover {
+  filter: brightness(1.03);
+}
+
+.pro-pill-btn:active,
+.pro-pill-btn.is-active {
+  transform: translateY(1.5px);
+  box-shadow: 0 0.5px 0 var(--ink);
+}
+
+.pro-pill-btn.is-active {
+  background: #FDE047;
+  color: var(--ink);
+}
+
+.pro-pill-btn.is-locked {
+  background: #F59E0B;
+  color: #1E2338;
+}
+
+.pro-pill-btn.is-preset-active {
+  background: #34D399;
+  color: #1E2338;
+}
+
+/* ==========================================================================
+   1. Pro Drum Beat Bar & 4x16 Sixteenth-Note Step Sequencer
+   ========================================================================== */
+
+.pro-beat-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--card-secondary) 84%, #FFFFFF);
+  border: 2px solid rgba(30, 35, 56, 0.34);
+  flex-shrink: 0;
+}
+
+.drum-deck-body.drum-deck-body--16 {
+  grid-template-columns: minmax(176px, 24%) minmax(0, 1fr);
+}
+
+.drum-seq-panel.drum-seq-panel--16 {
+  padding: 8px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.drum-seq-scroll-16 {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.drum-seq-inner-16 {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 540px;
+  min-height: 0;
+}
+
+.drum-seq-header.drum-seq-header--16 {
+  display: grid;
+  grid-template-columns: 48px repeat(16, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+
+.drum-seq-row.drum-seq-row--16 {
+  flex: 1 1 auto;
+  min-height: 28px;
+  display: grid;
+  grid-template-columns: 48px repeat(16, minmax(0, 1fr));
+  gap: 3px;
+  align-items: stretch;
+}
+
+.drum-seq-lane-tag.drum-seq-lane-tag--16 {
+  font-size: 0.64rem;
+  border-radius: 8px;
+  padding: 0 2px;
+}
+
+.drum-seq-step-num.drum-seq-step-num--16 {
+  font-size: 0.65rem;
+  padding: 2px 0;
+  border-radius: 6px;
+  opacity: 0.72;
+}
+
+.drum-seq-step-num.drum-seq-step-num--16.is-downbeat {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: var(--ink);
+  opacity: 1;
+}
+
+.drum-seq-step-num.drum-seq-step-num--16.is-beat-odd {
+  background: rgba(99, 102, 241, 0.11);
+}
+
+.drum-seq-step-num.drum-seq-step-num--16.is-beat-start {
+  margin-left: 3px;
+}
+
+.drum-seq-step-num.drum-seq-step-num--16.is-playhead {
+  background: #FF5E7E;
+  color: #FFFFFF;
+  opacity: 1;
+}
+
+.drum-seq-cell.drum-seq-cell--16 {
+  border-radius: 7px;
+  border-width: 1.6px;
+  min-width: 0;
+}
+
+.drum-seq-cell.drum-seq-cell--16.is-beat-even {
+  background: #FFFFFF;
+}
+
+.drum-seq-cell.drum-seq-cell--16.is-beat-odd {
+  background: color-mix(in srgb, var(--card-secondary) 92%, #E0E7FF);
+}
+
+.drum-seq-cell.drum-seq-cell--16.is-beat-start {
+  margin-left: 3px;
+  border-left-color: rgba(30, 35, 56, 0.52);
+}
+
+.drum-seq-cell.drum-seq-cell--16.is-active {
+  background: var(--lane-color);
+  border-color: var(--ink);
+  border-width: 2px;
+}
+
+.drum-seq-cell.drum-seq-cell--16.is-playhead {
+  border-color: #FF5E7E;
+  border-width: 2.4px;
+  box-shadow: 0 0 7px rgba(255, 94, 126, 0.5);
+}
+
+.drum-seq-cell.drum-seq-cell--16 .drum-seq-cell__pip {
+  width: 6px;
+  height: 6px;
+}
+
+/* ==========================================================================
+   2. 2-Octave & Scale-Highlighted Piano Keyboard
+   ========================================================================== */
+
+.piano-shell.piano-shell--2oct {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.piano-kb.piano-kb--2oct {
+  gap: 3px;
+}
+
+.piano-white-key.piano-white-key--2oct {
+  border-radius: 9px 9px 12px 12px;
+  border-width: 2px;
+  padding-bottom: 6px;
+}
+
+.piano-white-key.piano-white-key--2oct .piano-white-key__sticker {
+  width: min(88%, 36px);
+  padding: 4px 2px;
+  border-radius: 7px;
+  border-width: 1.6px;
+  font-size: 0.74rem;
+}
+
+.piano-white-key.piano-white-key--2oct .piano-white-key__kbd {
+  font-size: 0.55rem;
+  margin-top: 2px;
+}
+
+.piano-black-key.piano-black-key--2oct {
+  height: 55%;
+  border-radius: 6px 6px 9px 9px;
+  border-width: 2px;
+  padding-bottom: 4px;
+}
+
+.piano-black-key.piano-black-key--2oct .piano-black-key__label {
+  font-size: 0.56rem;
+}
+
+/* Scale Guide Visual States */
+.piano-white-key.is-in-scale {
+  background: linear-gradient(
+    180deg,
+    #FFFFFF 0%,
+    #FFFDF8 62%,
+    color-mix(in srgb, var(--key-color) 28%, #FFFFFF) 100%
+  );
+}
+
+.piano-white-key.is-scale-root {
+  box-shadow: 0 4px 0 var(--ink), inset 0 0 0 2px rgba(250, 204, 21, 0.85);
+}
+
+.piano-white-key.is-scale-root.is-pressed {
+  box-shadow: 0 1px 0 var(--ink), 0 0 16px rgba(250, 204, 21, 0.85);
+}
+
+.piano-white-key.is-out-of-scale {
+  opacity: 0.5;
+  background: linear-gradient(180deg, #F1F5F9 0%, #E2E8F0 100%);
+}
+
+.piano-white-key.is-out-of-scale .piano-white-key__sticker {
+  filter: saturate(0.32) brightness(1.04);
+  opacity: 0.75;
+}
+
+.piano-white-key.is-scale-locked {
+  opacity: 0.28;
+  filter: grayscale(0.75);
+  cursor: not-allowed;
+}
+
+.piano-black-key.is-in-scale {
+  background: linear-gradient(180deg, #5B4B8A 0%, #2D2252 85%);
+  box-shadow: 0 4px 0 #121526, inset 0 0 0 1.5px rgba(250, 204, 21, 0.45);
+}
+
+.piano-black-key.is-out-of-scale {
+  opacity: 0.46;
+}
+
+.piano-black-key.is-scale-locked {
+  opacity: 0.24;
+  filter: grayscale(0.8);
+  cursor: not-allowed;
+}
+
+.piano-root-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #FACC15;
+  border: 1.8px solid var(--ink);
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.9);
+  margin-bottom: 4px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.piano-black-key .piano-root-dot {
+  width: 8px;
+  height: 8px;
+  border-color: #FFFFFF;
+  margin-bottom: 3px;
+}
+
+.piano-white-key--2oct .piano-root-dot {
+  width: 8px;
+  height: 8px;
+  margin-bottom: 3px;
+}
+
+/* ==========================================================================
+   3. Live Master FX Strip & Pro 6-Chord Grid
+   ========================================================================== */
+
+.pro-fx-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 13px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--card-secondary) 85%, #E0E7FF) 0%,
+    color-mix(in srgb, var(--card-secondary) 85%, #FEF3C7) 100%
+  );
+  border: 2px solid rgba(30, 35, 56, 0.34);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.pro-fx-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1.8px solid var(--ink);
+  background: var(--card-surface);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+
+.pro-fx-active-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #FF5E7E;
+  border: 1.2px solid var(--ink);
+}
+
+.pro-fx-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pro-fx-summary:hover {
+  color: var(--ink);
+}
+
+.pro-fx-controls {
+  flex: 1 1 360px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.pro-fx-slider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pro-fx-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.7rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.pro-fx-slider-val {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1.2px solid rgba(30, 35, 56, 0.25);
+  font-size: 0.66rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.pro-fx-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.6px solid var(--ink);
+  background: #FFFFFF;
+  outline: none;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.pro-fx-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: var(--fx-accent, #6366F1);
+  box-shadow: 0 2px 0 var(--ink);
+  cursor: grab;
+}
+
+.pro-fx-range::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.1);
+}
+
+.pro-fx-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: var(--fx-accent, #6366F1);
+  box-shadow: 0 2px 0 var(--ink);
+  cursor: grab;
+}
+
+.pro-fx-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1.8px solid var(--ink);
+  background: #FFE4E6;
+  color: #BE123C;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 var(--ink);
+  touch-action: manipulation;
+}
+
+.pro-fx-reset-btn:active {
+  transform: translateY(1.5px);
+  box-shadow: 0 0.5px 0 var(--ink);
+}
+
+.magic-chords-grid.magic-chords-grid--pro {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* ==========================================================================
+   4. Upgraded Drawable & Resizable Pro Piano Roll (TrackEditorModal)
+   ========================================================================== */
+
+.piano-roll-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 7px 10px;
+  border-radius: 13px;
+  background: #F4F1FF;
+  border: 2px solid rgba(30, 35, 56, 0.35);
+}
+
+.piano-roll-viewport {
+  border-radius: 16px;
+  border: 2.5px solid #1E2338;
+  background: #FFFFFF;
+  box-shadow: 0 3px 0 rgba(30, 35, 56, 0.14);
+  overflow: auto;
+  max-height: min(50vh, 450px);
+  -webkit-overflow-scrolling: touch;
+  position: relative;
+}
+
+.piano-roll-grid-layout {
+  display: grid;
+  grid-template-columns: 58px max-content;
+  grid-template-rows: 28px max-content;
+  width: max-content;
+  min-width: 100%;
+}
+
+.piano-roll-corner-hdr {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 16;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #F3EDE0;
+  border-right: 2px solid rgba(30, 35, 56, 0.45);
+  border-bottom: 1.5px solid rgba(30, 35, 56, 0.3);
+  font-size: 0.65rem;
+  font-weight: 900;
+  color: #535A7A;
+}
+
+.piano-roll-bars-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 13;
+  background: #FBF8F1;
+}
+
+.piano-roll-keys-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 12;
+  width: 58px;
+  border-right: 2px solid rgba(30, 35, 56, 0.45);
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+}
+
+.piano-roll-key-btn.is-scale-root {
+  background: #FEF9C3;
+  color: #1E2338;
+}
+
+.piano-roll-key-btn.is-black.is-scale-root {
+  background: #4C1D95;
+  color: #FEF08A;
+}
+
+.piano-roll-key-btn.is-out-of-scale {
+  opacity: 0.5;
+}
+
+.piano-roll-key-root-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #F59E0B;
+  border: 1px solid #1E2338;
+  margin-right: 3px;
+  flex-shrink: 0;
+}
+
+/* Note Block with Click-to-Delete Body + Right-Edge Drag-Resize Handle */
+.piano-roll-note-wrap {
+  position: absolute;
+  border-radius: 6px;
+  border: 1.8px solid #1E2338;
+  display: flex;
+  align-items: stretch;
+  overflow: visible;
+  transition: filter 0.08s ease, box-shadow 0.08s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.piano-roll-note-wrap:hover {
+  filter: brightness(1.06);
+  z-index: 5 !important;
+}
+
+.piano-roll-note-wrap.is-muted {
+  opacity: 0.34;
+  border-style: dashed;
+}
+
+.piano-roll-note-wrap.is-resizing {
+  z-index: 9 !important;
+  box-shadow: 0 0 0 2.5px #FACC15, 0 3px 10px rgba(30, 35, 56, 0.32);
+  filter: brightness(1.08);
+}
+
+.piano-roll-note-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0 8px 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.66rem;
+  color: #1E2338;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: 4px;
+}
+
+.piano-roll-note-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  border-radius: 0 4px 4px 0;
+  background: rgba(30, 35, 56, 0.24);
+  border-left: 1.2px solid rgba(30, 35, 56, 0.35);
+  cursor: ew-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+  transition: background 0.1s ease;
+}
+
+/* Generous invisible touch target biased outward so short notes stay easy to tap-delete */
+.piano-roll-note-resize::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: -1px;
+  right: -7px;
+}
+
+.piano-roll-note-resize::before {
+  content: '';
+  width: 2px;
+  height: 55%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.piano-roll-note-resize:hover,
+.piano-roll-note-wrap.is-resizing .piano-roll-note-resize {
+  background: #FACC15;
+}
+
+.piano-roll-note-dur-tag {
+  position: absolute;
+  top: -22px;
+  right: -2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #1E2338;
+  color: #FDE047;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.66rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  z-index: 20;
+}
+
+/* ==========================================================================
+   Responsive Adjustments for Pro Decks & Mobile Touch Ergonomics
+   ========================================================================== */
+
+@media (max-width: 980px) {
+  .drum-deck-body.drum-deck-body--16 {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+    gap: 8px;
+  }
+
+  .drum-deck-body.drum-deck-body--16 .drum-pads-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: 1fr;
+    gap: 6px;
+  }
+
+  .drum-deck-body.drum-deck-body--16 .drum-hit-pad {
+    min-height: 56px;
+    padding: 4px;
+  }
+
+  .drum-deck-body.drum-deck-body--16 .drum-hit-pad__sub {
+    display: none;
+  }
+}
+
+@media (max-width: 759px) {
+  .piano-shell.piano-shell--2oct {
+    touch-action: pan-x;
+    justify-content: flex-start;
+  }
+
+  .piano-kb.piano-kb--2oct {
+    min-width: 615px;
+    width: 615px;
+    flex: 0 0 615px;
+    touch-action: pan-x;
+  }
+
+  .piano-kb.piano-kb--2oct .piano-white-key,
+  .piano-kb.piano-kb--2oct .piano-black-key {
+    touch-action: pan-x;
+  }
+
+  .pro-fx-controls {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 720px) {
+  .pro-beat-bar,
+  .pro-lab-bar,
+  .pro-fx-strip {
+    padding: 5px 7px;
+    gap: 5px 7px;
+  }
+
+  .drum-seq-inner-16 {
+    min-width: 520px;
+  }
+
+  .drum-seq-header.drum-seq-header--16,
+  .drum-seq-row.drum-seq-row--16 {
+    grid-template-columns: 42px repeat(16, minmax(0, 1fr));
+    gap: 2.5px;
+  }
+
+  .drum-seq-cell.drum-seq-cell--16 {
+    min-height: 30px;
+  }
+}
+
+@media (max-width: 540px) {
+  .magic-chords-grid.magic-chords-grid--pro {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+}

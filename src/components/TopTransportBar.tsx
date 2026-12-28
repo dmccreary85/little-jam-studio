@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Maximize2, Minimize2, Play, Square } from 'lucide-react';
 import { BPM_MAX, BPM_MIN, songIsEmpty } from '../core/models';
-import type { AppTab, BandVibe } from '../core/types';
+import type { AppTab, BandVibe, StudioTier } from '../core/types';
 import { useStudio } from '../state/StudioContext';
+import '../styles/pro-studio.css';
 
 export function TopTransportBar() {
   const {
     activeTab,
     setActiveTab,
+    studioTier,
+    setStudioTier,
     project,
     audioSnapshot,
     onboarding,
     togglePlayback,
+    toggleMetronomeAction,
     setBpm,
     setVibe,
     newBlankSong,
@@ -22,16 +26,19 @@ export function TopTransportBar() {
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [confirmNewOpen, setConfirmNewOpen] = useState(false);
-  const [isCompactWidth, setIsCompactWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 720 : false
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
   );
+  const isCompactWidth = viewportWidth <= 720;
+  const useCompactVibe =
+    viewportWidth <= 1180 || (studioTier === 'pro' && viewportWidth <= 1360);
 
   const supportsFullscreen =
     typeof document !== 'undefined' &&
     typeof document.documentElement?.requestFullscreen === 'function';
 
   useEffect(() => {
-    const onResize = () => setIsCompactWidth(window.innerWidth <= 720);
+    const onResize = () => setViewportWidth(window.innerWidth);
     const onFsChange = () =>
       setIsFullscreen(Boolean(document.fullscreenElement));
     window.addEventListener('resize', onResize);
@@ -217,6 +224,81 @@ export function TopTransportBar() {
     );
   };
 
+  const renderTierToggle = () => {
+    const options: Array<{
+      id: StudioTier;
+      emoji: string;
+      label: string;
+      btnTitle: string;
+    }> = [
+      {
+        id: 'little',
+        emoji: '🧸',
+        label: 'Little',
+        btnTitle: 'Little Jam (Ages 4–6)',
+      },
+      {
+        id: 'pro',
+        emoji: '🎛️',
+        label: 'Pro',
+        btnTitle: 'Pro Jam (Ages 7–10)',
+      },
+    ];
+
+    return (
+      <div
+        className="chunky-pill-group tier-pill-group"
+        role="group"
+        aria-label="Age mode"
+        title="Little Jam (Ages 4–6) / Pro Jam (Ages 7–10)"
+      >
+        {options.map((opt) => {
+          const active = studioTier === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setStudioTier(opt.id)}
+              className={`chunky-seg-btn tier-seg-btn tier-seg-btn--${opt.id} ${
+                active
+                  ? opt.id === 'pro'
+                    ? 'is-active'
+                    : 'is-active-dark-text'
+                  : ''
+              }`}
+              aria-pressed={active}
+              title={opt.btnTitle}
+            >
+              <span aria-hidden="true">{opt.emoji}</span>
+              <span>{opt.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderMetronomeButton = () => {
+    if (studioTier !== 'pro' || activeTab !== 'studio') return null;
+    const enabled = Boolean(project.metronomeEnabled);
+    return (
+      <button
+        type="button"
+        onClick={toggleMetronomeAction}
+        className={`chunky-btn transport-metronome-btn ${
+          enabled ? 'is-metronome-on' : ''
+        }`}
+        aria-pressed={enabled}
+        aria-label="Metronome click"
+        title={enabled ? 'Metronome Click: ON' : 'Metronome Click: OFF'}
+      >
+        <span aria-hidden="true">🥁</span>
+        <span>Click</span>
+        <span className="transport-metronome-dot" aria-hidden="true" />
+      </button>
+    );
+  };
+
   const renderVibeToggle = (iconOnly: boolean) => {
     const options: Array<{ id: BandVibe; emoji: string; label: string }> = [
       { id: 'showtime', emoji: '🎭', label: 'Showtime' },
@@ -247,6 +329,7 @@ export function TopTransportBar() {
                   : undefined
               }
               aria-pressed={active}
+              aria-label={iconOnly ? opt.label : undefined}
               title={opt.label}
             >
               <span aria-hidden="true">{opt.emoji}</span>
@@ -295,49 +378,59 @@ export function TopTransportBar() {
       <header className="transport-bar">
         {isCompactWidth ? (
           <>
-            <div className="transport-row-mobile">
+            <div className="transport-row-mobile transport-row-mobile--wrap">
               {renderModeSwitcher()}
-              {activeTab === 'studio' ? (
+              {renderTierToggle()}
+            </div>
+
+            {activeTab === 'studio' ? (
+              <div className="transport-row-mobile transport-row-mobile--wrap">
                 <div className="transport-group">
                   {renderPlayButton()}
+                  {renderMetronomeButton()}
+                  {renderBpmStepper()}
                   {renderSaveButton()}
                 </div>
-              ) : (
                 <div className="transport-group">
+                  {renderNewButton()}
+                  {renderSongsButton()}
                   {renderVibeToggle(true)}
                   {renderHelpBtn()}
                   {renderFullscreenBtn()}
                 </div>
-              )}
-            </div>
-
-            {activeTab === 'studio' && (
-              <div className="transport-row-mobile">
-                {renderNewButton()}
-                {renderSongsButton()}
-                {renderBpmStepper()}
-                {renderVibeToggle(true)}
-                {renderHelpBtn()}
-                {renderFullscreenBtn()}
+              </div>
+            ) : (
+              <div className="transport-row-mobile transport-row-mobile--wrap">
+                <div className="transport-group">
+                  {renderVibeToggle(false)}
+                </div>
+                <div className="transport-group">
+                  {renderHelpBtn()}
+                  {renderFullscreenBtn()}
+                </div>
               </div>
             )}
           </>
         ) : (
           <>
-            <div className="transport-group">{renderModeSwitcher()}</div>
+            <div className="transport-group">
+              {renderModeSwitcher()}
+              {renderTierToggle()}
+            </div>
 
             {activeTab === 'studio' && (
               <div className="transport-group transport-group--center">
                 {renderNewButton()}
                 {renderSongsButton()}
                 {renderPlayButton()}
+                {renderMetronomeButton()}
                 {renderBpmStepper()}
                 {renderSaveButton()}
               </div>
             )}
 
             <div className="transport-group transport-group--right">
-              {renderVibeToggle(false)}
+              {renderVibeToggle(useCompactVibe)}
               {renderHelpBtn()}
               {renderFullscreenBtn()}
             </div>

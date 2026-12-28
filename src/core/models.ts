@@ -5,16 +5,21 @@ import type {
   CustomSampleMetadata,
   DrumLane,
   DrumPattern,
+  DrumResolution,
   FreePlayGrooveMode,
   FreePlayInstrument,
   FreePlayKeySpan,
   FreePlayMode,
+  MasterFxSettings,
   NoteEvent,
   ParrotClipEntry,
   ParrotDraft,
   ParrotVoiceFX,
+  ScaleId,
   SfxPadId,
   SongProject,
+  SongSectionData,
+  SongSectionId,
   StarterGroove,
   SynthVoice,
   TrackLayer,
@@ -28,6 +33,7 @@ export const TOTAL_LOOP_BEATS = 16;
 export const BPM_MIN = 60;
 export const BPM_MAX = 160;
 export const DRUM_STEP_COUNT = 8;
+export const DRUM_STEP_COUNT_16 = 16;
 export const MAX_PARROT_CLIPS = 6;
 /** Downbeats first, then the middle of each bar. */
 export const PARROT_START_CHOICES: readonly number[] = [
@@ -621,7 +627,13 @@ export const FreePlayGrooveModeMeta: Record<
 
 // MARK: - 1-Tap Magic Chords
 
-export type MagicChordId = 'cHappy' | 'fBright' | 'gRock' | 'amDreamy';
+export type MagicChordId =
+  | 'cHappy'
+  | 'dmWarm'
+  | 'emCool'
+  | 'fBright'
+  | 'gRock'
+  | 'amDreamy';
 
 export interface MagicChordPreset {
   id: MagicChordId;
@@ -1108,9 +1120,8 @@ export function createStarterSong(groove: StarterGroove): SongProject {
 
 export function songIsEmpty(project: SongProject): boolean {
   return (
-    isDrumPatternEmpty(project.drumPattern) &&
-    project.bassNotes.length === 0 &&
-    project.synthNotes.length === 0 &&
+    !sectionHasContent(getSectionData(project, 'A')) &&
+    !sectionHasContent(getSectionData(project, 'B')) &&
     project.parrotClips.length === 0
   );
 }
@@ -1121,7 +1132,9 @@ export function songHasContentForMember(
 ): boolean {
   switch (member) {
     case 'dinoDrummer':
-      return !isDrumPatternEmpty(project.drumPattern);
+      return getDrumResolution(project) === 16 && project.drumPattern16
+        ? !isDrumPatternEmpty(project.drumPattern16)
+        : !isDrumPatternEmpty(project.drumPattern);
     case 'bassBear':
       return project.bassNotes.length > 0;
     case 'synthUnicorn':
@@ -1176,6 +1189,15 @@ export function audibleBassNotes(project: SongProject): NoteEvent[] {
 
 export function audibleSynthNotes(project: SongProject): NoteEvent[] {
   return filterAudibleNotes(project.synthNotes, project.synthLayers);
+}
+
+export function audibleNotesInSection(
+  section: SongSectionData,
+  member: 'bassBear' | 'synthUnicorn'
+): NoteEvent[] {
+  return member === 'bassBear'
+    ? filterAudibleNotes(section.bassNotes, section.bassLayers)
+    : filterAudibleNotes(section.synthNotes, section.synthLayers);
 }
 
 // MARK: - Layer & Note Editing Helpers
@@ -1696,6 +1718,483 @@ export function deleteParrotClip(
     selectedParrotClipID: stillSelected
       ? project.selectedParrotClipID
       : nextClips[nextClips.length - 1].id,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// MARK: - Pro Jam (Ages 7-10) Scales, 16-Step Drums, Mixer, FX & Song Sections
+
+export interface ScaleDefinition {
+  id: ScaleId;
+  label: string;
+  shortLabel: string;
+  emoji: string;
+  vibeHint: string;
+  rootPitchClass: number;
+  /** Pitch classes 0..11 belonging to this scale (empty = all chromatic notes allowed). */
+  pitchClasses: readonly number[];
+}
+
+export const ALL_SCALES: readonly ScaleId[] = [
+  'free',
+  'cMajor',
+  'aMinor',
+  'cPentatonic',
+  'cBlues',
+  'dDorian',
+];
+
+export const SCALE_DEFINITIONS: Record<ScaleId, ScaleDefinition> = {
+  free: {
+    id: 'free',
+    label: 'All Keys',
+    shortLabel: 'Free',
+    emoji: '🌈',
+    vibeHint: 'Every white & black key',
+    rootPitchClass: 0,
+    pitchClasses: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  },
+  cMajor: {
+    id: 'cMajor',
+    label: 'C Major',
+    shortLabel: 'C Maj',
+    emoji: '☀️',
+    vibeHint: 'Bright pop & happy melodies',
+    rootPitchClass: 0,
+    pitchClasses: [0, 2, 4, 5, 7, 9, 11],
+  },
+  aMinor: {
+    id: 'aMinor',
+    label: 'A Minor',
+    shortLabel: 'A Min',
+    emoji: '🌙',
+    vibeHint: 'Epic, mysterious & cinematic',
+    rootPitchClass: 9,
+    pitchClasses: [0, 2, 4, 5, 7, 9, 11],
+  },
+  cPentatonic: {
+    id: 'cPentatonic',
+    label: 'C Pentatonic',
+    shortLabel: 'Penta',
+    emoji: '✨',
+    vibeHint: 'Zero wrong notes — instant solos!',
+    rootPitchClass: 0,
+    pitchClasses: [0, 2, 4, 7, 9],
+  },
+  cBlues: {
+    id: 'cBlues',
+    label: 'C Blues',
+    shortLabel: 'Blues',
+    emoji: '🎷',
+    vibeHint: 'Cool rock & jazz riffs',
+    rootPitchClass: 0,
+    pitchClasses: [0, 3, 5, 6, 7, 10],
+  },
+  dDorian: {
+    id: 'dDorian',
+    label: 'D Dorian',
+    shortLabel: 'Funk',
+    emoji: '🕺',
+    vibeHint: 'Groovy funk & video-game vibes',
+    rootPitchClass: 2,
+    pitchClasses: [0, 2, 4, 5, 7, 9, 11],
+  },
+};
+
+export function isMidiInScale(scale: ScaleId, midiNote: number): boolean {
+  if (scale === 'free') return true;
+  const pc = ((Math.round(midiNote) % 12) + 12) % 12;
+  return SCALE_DEFINITIONS[scale].pitchClasses.includes(pc);
+}
+
+export function isScaleRoot(scale: ScaleId, midiNote: number): boolean {
+  if (scale === 'free') return false;
+  const pc = ((Math.round(midiNote) % 12) + 12) % 12;
+  return pc === SCALE_DEFINITIONS[scale].rootPitchClass;
+}
+
+/** Expanded 6 diatonic chords for Pro Jam Synth Unicorn (I, ii, iii, IV, V, vi). */
+export const PRO_MAGIC_CHORDS: readonly MagicChordPreset[] = [
+  { id: 'cHappy', title: 'C Major', shortSymbol: 'C', emoji: '☀️', colorHex: '#FF595E', midiNotes: [60, 64, 67] },
+  { id: 'dmWarm', title: 'D Minor', shortSymbol: 'Dm', emoji: '🍂', colorHex: '#FB923C', midiNotes: [62, 65, 69] },
+  { id: 'emCool', title: 'E Minor', shortSymbol: 'Em', emoji: '🌊', colorHex: '#FACC15', midiNotes: [64, 67, 71] },
+  { id: 'fBright', title: 'F Major', shortSymbol: 'F', emoji: '🌈', colorHex: '#34D399', midiNotes: [65, 69, 72] },
+  { id: 'gRock', title: 'G Major', shortSymbol: 'G', emoji: '⚡', colorHex: '#38BDF8', midiNotes: [67, 71, 74] },
+  { id: 'amDreamy', title: 'A Minor', shortSymbol: 'Am', emoji: '🌙', colorHex: '#C084FC', midiNotes: [69, 72, 76] },
+];
+
+export const DEFAULT_FX_SETTINGS: MasterFxSettings = {
+  filterCutoffHz: 18000,
+  reverbMix: 0.14,
+  delayMix: 0,
+};
+
+export function getMasterFxSettings(project: SongProject): MasterFxSettings {
+  const fx = project.fxSettings;
+  if (!fx) return { ...DEFAULT_FX_SETTINGS };
+  return {
+    filterCutoffHz: Number.isFinite(fx.filterCutoffHz)
+      ? Math.min(18000, Math.max(400, fx.filterCutoffHz))
+      : DEFAULT_FX_SETTINGS.filterCutoffHz,
+    reverbMix: Number.isFinite(fx.reverbMix)
+      ? Math.min(0.6, Math.max(0, fx.reverbMix))
+      : DEFAULT_FX_SETTINGS.reverbMix,
+    delayMix: Number.isFinite(fx.delayMix)
+      ? Math.min(0.5, Math.max(0, fx.delayMix))
+      : DEFAULT_FX_SETTINGS.delayMix,
+  };
+}
+
+export function getMemberVolume(
+  project: SongProject,
+  member: BandMember
+): number {
+  const raw = project.memberVolumes?.[member];
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 1.0;
+  return Math.min(1.0, Math.max(0, raw));
+}
+
+export function getSwingAmount(project: SongProject): number {
+  const raw = project.swingAmount;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 0;
+  return Math.min(0.5, Math.max(0, raw));
+}
+
+export function getDrumResolution(project: SongProject): DrumResolution {
+  return project.drumResolution === 16 ? 16 : 8;
+}
+
+function normalizeDrumRow16(row?: boolean[]): boolean[] {
+  const out = Array.from({ length: DRUM_STEP_COUNT_16 }, () => false);
+  if (!Array.isArray(row)) return out;
+  for (let i = 0; i < Math.min(row.length, DRUM_STEP_COUNT_16); i++) {
+    out[i] = Boolean(row[i]);
+  }
+  return out;
+}
+
+export function createEmptyDrumPattern16(): DrumPattern {
+  return {
+    kick: Array.from({ length: DRUM_STEP_COUNT_16 }, () => false),
+    snare: Array.from({ length: DRUM_STEP_COUNT_16 }, () => false),
+    hihat: Array.from({ length: DRUM_STEP_COUNT_16 }, () => false),
+    clap: Array.from({ length: DRUM_STEP_COUNT_16 }, () => false),
+  };
+}
+
+export function createDrumPattern16(
+  stepsByLane: Partial<Record<DrumLane, number[]>>
+): DrumPattern {
+  const pattern = createEmptyDrumPattern16();
+  for (const lane of ALL_DRUM_LANES) {
+    const steps = stepsByLane[lane];
+    if (!steps) continue;
+    for (const step of steps) {
+      if (step >= 0 && step < DRUM_STEP_COUNT_16) {
+        pattern[lane][step] = true;
+      }
+    }
+  }
+  return pattern;
+}
+
+export function cloneDrumPattern16(pattern: DrumPattern): DrumPattern {
+  return {
+    kick: normalizeDrumRow16(pattern.kick),
+    snare: normalizeDrumRow16(pattern.snare),
+    hihat: normalizeDrumRow16(pattern.hihat),
+    clap: normalizeDrumRow16(pattern.clap),
+  };
+}
+
+/** Expands an 8-step drum grid onto the even 16th-note slots (0, 2, 4, ..., 14). */
+export function expandDrum8To16(pattern8: DrumPattern): DrumPattern {
+  const out = createEmptyDrumPattern16();
+  for (const lane of ALL_DRUM_LANES) {
+    for (let s = 0; s < DRUM_STEP_COUNT; s++) {
+      out[lane][s * 2] = Boolean(pattern8[lane][s]);
+    }
+  }
+  return out;
+}
+
+/** Collapses a 16-step drum grid back into 8 eighth-note steps (OR-merging each pair). */
+export function collapseDrum16To8(pattern16: DrumPattern): DrumPattern {
+  const out = createEmptyDrumPattern();
+  for (const lane of ALL_DRUM_LANES) {
+    for (let s = 0; s < DRUM_STEP_COUNT; s++) {
+      out[lane][s] = Boolean(pattern16[lane][s * 2] || pattern16[lane][s * 2 + 1]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Surgically updates ONE 8-step cell inside an existing 16-step drum grid while
+ * preserving every untouched 16th-note subdivision across the rest of the bar.
+ */
+export function syncDrum8CellInto16(
+  pattern16: DrumPattern,
+  lane: DrumLane,
+  step8: number,
+  enabled: boolean
+): DrumPattern {
+  if (step8 < 0 || step8 >= DRUM_STEP_COUNT) return cloneDrumPattern16(pattern16);
+  const next = cloneDrumPattern16(pattern16);
+  const evenSlot = step8 * 2;
+  const oddSlot = evenSlot + 1;
+  if (enabled) {
+    next[lane][evenSlot] = true;
+  } else {
+    next[lane][evenSlot] = false;
+    next[lane][oddSlot] = false;
+  }
+  return next;
+}
+
+export function getActiveDrumPattern16(project: SongProject): DrumPattern {
+  if (project.drumPattern16) {
+    return cloneDrumPattern16(project.drumPattern16);
+  }
+  return expandDrum8To16(project.drumPattern);
+}
+
+export function toggleDrum16Step(
+  pattern16: DrumPattern,
+  lane: DrumLane,
+  step: number
+): DrumPattern {
+  if (step < 0 || step >= DRUM_STEP_COUNT_16) return pattern16;
+  const next = cloneDrumPattern16(pattern16);
+  next[lane][step] = !next[lane][step];
+  return next;
+}
+
+export interface ProDrumPreset {
+  id: string;
+  name: string;
+  emoji: string;
+  swing: number;
+  pattern16: DrumPattern;
+}
+
+export const PRO_DRUM_PRESETS: readonly ProDrumPreset[] = [
+  {
+    id: 'boom-bap',
+    name: 'Boom Bap',
+    emoji: '🎧',
+    swing: 0.25,
+    pattern16: createDrumPattern16({
+      kick: [0, 7, 10],
+      snare: [4, 12],
+      hihat: [0, 2, 4, 6, 8, 10, 12, 14, 15],
+      clap: [12],
+    }),
+  },
+  {
+    id: 'electro-house',
+    name: 'Electro',
+    emoji: '⚡',
+    swing: 0,
+    pattern16: createDrumPattern16({
+      kick: [0, 4, 8, 12],
+      snare: [4, 12],
+      hihat: [2, 6, 10, 14, 15],
+      clap: [4, 12],
+    }),
+  },
+  {
+    id: 'breakbeat',
+    name: 'Breakbeat',
+    emoji: '🔥',
+    swing: 0.25,
+    pattern16: createDrumPattern16({
+      kick: [0, 6, 10],
+      snare: [4, 9, 12, 15],
+      hihat: [0, 2, 4, 6, 8, 10, 12, 14],
+      clap: [4, 12],
+    }),
+  },
+  {
+    id: 'trap-bounce',
+    name: 'Hi-Hat Roll',
+    emoji: '🚀',
+    swing: 0,
+    pattern16: createDrumPattern16({
+      kick: [0, 6, 10, 11],
+      snare: [8],
+      hihat: [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 15],
+      clap: [8, 15],
+    }),
+  },
+];
+
+/** Updates an existing Bass or Synth note's startBeat, durationBeats, or pitch cleanly. */
+export function updateNoteEvent(
+  project: SongProject,
+  member: BandMember,
+  noteID: string,
+  patch: { startBeat?: number; durationBeats?: number; midiNote?: number }
+): SongProject {
+  if (member !== 'bassBear' && member !== 'synthUnicorn') return project;
+  const notes = notesForMember(project, member);
+  if (!notes.some((n) => n.id === noteID)) return project;
+
+  const nextNotes = notes.map((n) => {
+    if (n.id !== noteID) return n;
+    const nextStart =
+      patch.startBeat !== undefined && Number.isFinite(patch.startBeat)
+        ? wrappedBeat(patch.startBeat)
+        : n.startBeat;
+    const nextDur =
+      patch.durationBeats !== undefined && Number.isFinite(patch.durationBeats)
+        ? Math.min(Math.max(patch.durationBeats, 0.25), TOTAL_LOOP_BEATS)
+        : n.durationBeats;
+    const nextMidi =
+      patch.midiNote !== undefined && Number.isFinite(patch.midiNote)
+        ? Math.min(Math.max(Math.round(patch.midiNote), 0), 127)
+        : n.midiNote;
+    return {
+      ...n,
+      startBeat: nextStart,
+      durationBeats: nextDur,
+      midiNote: nextMidi,
+    };
+  });
+
+  return setMemberPart(project, member, nextNotes, layersForMember(project, member));
+}
+
+export function quantizeNotesToGrid(
+  notes: NoteEvent[],
+  gridBeats: number
+): NoteEvent[] {
+  if (!Number.isFinite(gridBeats) || gridBeats <= 0) return notes;
+  return notes.map((n) => ({
+    ...n,
+    startBeat: wrappedBeat(Math.round(n.startBeat / gridBeats) * gridBeats),
+    durationBeats: Math.max(0.125, n.durationBeats),
+  }));
+}
+
+/** Creates an empty Section A/B snapshot. */
+export function createEmptySectionData(): SongSectionData {
+  return {
+    drumPattern: createEmptyDrumPattern(),
+    drumPattern16: createEmptyDrumPattern16(),
+    bassNotes: [],
+    synthNotes: [],
+    bassLayers: [],
+    synthLayers: [],
+  };
+}
+
+/** Captures the currently active top-level tracks of `project` as a SongSectionData snapshot. */
+export function snapshotActiveSection(project: SongProject): SongSectionData {
+  return {
+    drumPattern: cloneDrumPattern(project.drumPattern),
+    drumPattern16: project.drumPattern16
+      ? cloneDrumPattern16(project.drumPattern16)
+      : expandDrum8To16(project.drumPattern),
+    bassNotes: project.bassNotes.map((n) => ({ ...n })),
+    synthNotes: project.synthNotes.map((n) => ({ ...n })),
+    bassLayers: project.bassLayers.map((l) => ({ ...l })),
+    synthLayers: project.synthLayers.map((l) => ({ ...l })),
+  };
+}
+
+export function sectionHasContent(
+  section: SongSectionData | null | undefined
+): boolean {
+  if (!section) return false;
+  if (!isDrumPatternEmpty(section.drumPattern)) return true;
+  if (section.drumPattern16 && !isDrumPatternEmpty(section.drumPattern16)) {
+    return true;
+  }
+  return section.bassNotes.length > 0 || section.synthNotes.length > 0;
+}
+
+/** Returns the live SongSectionData for either Section A or Section B. */
+export function getSectionData(
+  project: SongProject,
+  sectionId: SongSectionId
+): SongSectionData {
+  const active: SongSectionId = project.activeSection === 'B' ? 'B' : 'A';
+  if (sectionId === active) {
+    return snapshotActiveSection(project);
+  }
+  const stored = sectionId === 'A' ? project.sectionA : project.sectionB;
+  return stored ?? createEmptySectionData();
+}
+
+export function hasSectionBContent(project: SongProject): boolean {
+  return sectionHasContent(getSectionData(project, 'B'));
+}
+
+/**
+ * Switches between Song Section A (Verse) and Section B (Chorus/Breakdown),
+ * preserving the outgoing section and loading the target section into the top-level tracks
+ * so every deck and editor naturally edits the active section.
+ */
+export function switchSongSection(
+  project: SongProject,
+  target: SongSectionId,
+  options?: { copyCurrentIfEmpty?: boolean }
+): SongProject {
+  const current: SongSectionId = project.activeSection === 'B' ? 'B' : 'A';
+  if (current === target) return project;
+
+  const outgoing = snapshotActiveSection(project);
+  const existingTarget = target === 'A' ? project.sectionA : project.sectionB;
+  const incoming =
+    existingTarget && (sectionHasContent(existingTarget) || !options?.copyCurrentIfEmpty)
+      ? existingTarget
+      : options?.copyCurrentIfEmpty
+        ? snapshotActiveSection(project)
+        : existingTarget ?? createEmptySectionData();
+
+  return {
+    ...project,
+    activeSection: target,
+    drumPattern: cloneDrumPattern(incoming.drumPattern),
+    drumPattern16: incoming.drumPattern16
+      ? cloneDrumPattern16(incoming.drumPattern16)
+      : expandDrum8To16(incoming.drumPattern),
+    bassNotes: incoming.bassNotes.map((n) => ({ ...n })),
+    synthNotes: incoming.synthNotes.map((n) => ({ ...n })),
+    bassLayers: incoming.bassLayers.map((l) => ({ ...l })),
+    synthLayers: incoming.synthLayers.map((l) => ({ ...l })),
+    sectionA: current === 'A' ? outgoing : project.sectionA ?? incoming,
+    sectionB: current === 'B' ? outgoing : project.sectionB ?? incoming,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/** Copies the active section's groove into Section B and switches to Section B. */
+export function duplicateSectionAToB(project: SongProject): SongProject {
+  const sourceA = getSectionData(project, 'A');
+  const clonedB: SongSectionData = {
+    drumPattern: cloneDrumPattern(sourceA.drumPattern),
+    drumPattern16: sourceA.drumPattern16
+      ? cloneDrumPattern16(sourceA.drumPattern16)
+      : expandDrum8To16(sourceA.drumPattern),
+    bassNotes: sourceA.bassNotes.map((n) => ({ ...n, id: generateId() })),
+    synthNotes: sourceA.synthNotes.map((n) => ({ ...n, id: generateId() })),
+    bassLayers: sourceA.bassLayers.map((l) => ({ ...l })),
+    synthLayers: sourceA.synthLayers.map((l) => ({ ...l })),
+  };
+  return {
+    ...project,
+    activeSection: 'B',
+    drumPattern: cloneDrumPattern(clonedB.drumPattern),
+    drumPattern16: cloneDrumPattern16(clonedB.drumPattern16!),
+    bassNotes: clonedB.bassNotes,
+    synthNotes: clonedB.synthNotes,
+    bassLayers: clonedB.bassLayers,
+    synthLayers: clonedB.synthLayers,
+    sectionA: sourceA,
+    sectionB: clonedB,
+    sectionPlayback: 'chainAB',
     updatedAt: new Date().toISOString(),
   };
 }

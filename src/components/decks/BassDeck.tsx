@@ -1,15 +1,22 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Circle, Square, Trash2 } from 'lucide-react';
+import { getMasterFxSettings } from '../../core/models';
 import { useStudio } from '../../state/StudioContext';
 import {
   DeckEditButton,
   DeckLayerStrip,
   DeckUndoButton,
 } from './DeckLayerStrip';
-import { PianoKeyboard } from './PianoKeyboard';
+import {
+  PianoKeyboard,
+  ProMasterFxStrip,
+  ProSoundLabBar,
+} from './PianoKeyboard';
+import '../../styles/pro-decks.css';
 
 export function BassDeck() {
   const {
+    studioTier,
     project,
     audioSnapshot,
     activeNotes,
@@ -17,12 +24,23 @@ export function BassDeck() {
     triggerNoteOff,
     triggerFourBarRecord,
     clearMemberTrack,
+    setMasterFxAction,
+    setRecordQuantizeAction,
+    proScale,
+    setProScale,
+    proScaleLock,
+    setProScaleLock,
   } = useStudio();
 
+  const [proOctaves, setProOctaves] = useState<1 | 2>(2);
+
+  const isPro = studioTier === 'pro';
   const isRec = audioSnapshot.recordingMember === 'bassBear';
   const noteCount = project.bassNotes.length;
   const hasLayers = project.bassLayers.length > 0;
   const isEmpty = noteCount === 0 && !hasLayers;
+  const fx = getMasterFxSettings(project);
+  const recordQuantize = project.recordQuantize ?? 'off';
 
   const handleNoteOn = useCallback(
     (midi: number) => {
@@ -107,8 +125,27 @@ export function BassDeck() {
 
       <DeckLayerStrip member="bassBear" />
 
+      {isPro && (
+        <>
+          <ProSoundLabBar
+            octaves={proOctaves}
+            onChangeOctaves={setProOctaves}
+            scale={proScale}
+            onChangeScale={setProScale}
+            scaleLock={proScaleLock}
+            onToggleScaleLock={() => setProScaleLock(!proScaleLock)}
+            recordQuantize={recordQuantize}
+            onChangeRecordQuantize={setRecordQuantizeAction}
+          />
+          <ProMasterFxStrip fx={fx} onChangeFx={setMasterFxAction} />
+        </>
+      )}
+
       <PianoKeyboard
         range="bass"
+        octaves={isPro ? proOctaves : 1}
+        scale={isPro ? proScale : 'free'}
+        scaleLock={isPro && proScale !== 'free' && proScaleLock}
         externalActiveNotes={activeNotes}
         onNoteOn={handleNoteOn}
         onNoteOff={handleNoteOff}

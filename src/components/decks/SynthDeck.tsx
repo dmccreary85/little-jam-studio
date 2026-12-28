@@ -3,8 +3,10 @@ import { Circle, Square, Trash2 } from 'lucide-react';
 import {
   ALL_SYNTH_VOICES,
   MagicChord,
+  PRO_MAGIC_CHORDS,
   SynthVoiceMeta,
   detectedNoteLabel,
+  getMasterFxSettings,
   type MagicChordPreset,
 } from '../../core/models';
 import { ALLOWED_SAMPLE_DURATIONS } from '../../state/sampleHelpers';
@@ -15,13 +17,19 @@ import {
   DeckLayerStrip,
   DeckUndoButton,
 } from './DeckLayerStrip';
-import { PianoKeyboard } from './PianoKeyboard';
+import {
+  PianoKeyboard,
+  ProMasterFxStrip,
+  ProSoundLabBar,
+} from './PianoKeyboard';
+import '../../styles/pro-decks.css';
 
 const EMPTY_SAMPLE_HINT_TOAST =
   "🎙️ Tap 'Record My Sound' above first, then play the keys!";
 
 export function SynthDeck() {
   const {
+    studioTier,
     project,
     audioSnapshot,
     micLevel,
@@ -29,6 +37,12 @@ export function SynthDeck() {
     triggerNoteOn,
     triggerNoteOff,
     setSynthVoice,
+    setMasterFxAction,
+    setRecordQuantizeAction,
+    proScale,
+    setProScale,
+    proScaleLock,
+    setProScaleLock,
     triggerFourBarRecord,
     clearMemberTrack,
     customSampleMaxSeconds,
@@ -41,6 +55,8 @@ export function SynthDeck() {
     showToast,
   } = useStudio();
 
+  const [proOctaves, setProOctaves] = useState<1 | 2>(2);
+
   const [pressedChords, setPressedChords] = useState<Set<string>>(
     () => new Set()
   );
@@ -49,6 +65,7 @@ export function SynthDeck() {
   );
   const activeChordKbdRef = useRef<Map<string, MagicChordPreset>>(new Map());
 
+  const isPro = studioTier === 'pro';
   const isRec = audioSnapshot.recordingMember === 'synthUnicorn';
   const isSamplerSelected = project.synthVoice === 'customSampler';
   const isSampling = audioSnapshot.isSamplingCustomSound;
@@ -59,6 +76,9 @@ export function SynthDeck() {
   const isEmpty = noteCount === 0 && !hasLayers;
   const sample = project.customSample;
   const isSamplerEmpty = isSamplerSelected && !sample;
+  const fx = getMasterFxSettings(project);
+  const recordQuantize = project.recordQuantize ?? 'off';
+  const displayedChords = isPro ? PRO_MAGIC_CHORDS : MagicChord;
 
   const syncPressedChords = () => {
     const ids = new Set<string>();
@@ -256,6 +276,23 @@ export function SynthDeck() {
 
       {/* Visible Recorded Layer Pills Strip */}
       <DeckLayerStrip member="synthUnicorn" />
+
+      {/* Pro Sound Lab + Live Master FX Strip (Pro Jam Ages 7-10 only) */}
+      {isPro && (
+        <>
+          <ProSoundLabBar
+            octaves={proOctaves}
+            onChangeOctaves={setProOctaves}
+            scale={proScale}
+            onChangeScale={setProScale}
+            scaleLock={proScaleLock}
+            onToggleScaleLock={() => setProScaleLock(!proScaleLock)}
+            recordQuantize={recordQuantize}
+            onChangeRecordQuantize={setRecordQuantizeAction}
+          />
+          <ProMasterFxStrip fx={fx} onChangeFx={setMasterFxAction} />
+        </>
+      )}
 
       {/* Kid-Friendly Hero Sampler Bar with Progressive Disclosure when My Sound is active */}
       {isSamplerSelected && (
@@ -457,11 +494,17 @@ export function SynthDeck() {
         </div>
       )}
 
-      {/* 1-Tap Magic Chords Row */}
+      {/* 1-Tap Magic Chords Row (4 chords in Little Jam, 6 diatonic chords in Pro Jam) */}
       <div className="magic-chords-row">
-        <span className="magic-chords-label">✨ Magic Chords</span>
-        <div className="magic-chords-grid">
-          {MagicChord.map((chord) => {
+        <span className="magic-chords-label">
+          {isPro ? '✨ Diatonic Chords' : '✨ Magic Chords'}
+        </span>
+        <div
+          className={`magic-chords-grid ${
+            isPro ? 'magic-chords-grid--pro' : ''
+          }`}
+        >
+          {displayedChords.map((chord) => {
             const pressed = pressedChords.has(chord.id);
             return (
               <button
@@ -487,9 +530,12 @@ export function SynthDeck() {
         </div>
       </div>
 
-      {/* C4-C5 Multi-Touch Rainbow Piano Keyboard */}
+      {/* Multi-Touch Rainbow Piano Keyboard (1-Octave in Little Jam, 1/2-Octave + Scale Guide in Pro Jam) */}
       <PianoKeyboard
         range="synth"
+        octaves={isPro ? proOctaves : 1}
+        scale={isPro ? proScale : 'free'}
+        scaleLock={isPro && proScale !== 'free' && proScaleLock}
         externalActiveNotes={activeNotes}
         onNoteOn={handleNoteOn}
         onNoteOff={handleNoteOff}

@@ -2219,7 +2219,8 @@
 
 .studio-toast {
   position: fixed;
-  top: 66px;
+  bottom: 18px;
+  top: auto;
   left: 50%;
   transform: translateX(-50%);
   z-index: 95;
@@ -2268,7 +2269,7 @@
 }
 
 @keyframes toast-drop {
-  from { opacity: 0; transform: translate(-50%, -10px); }
+  from { opacity: 0; transform: translate(-50%, 10px); }
   to { opacity: 1; transform: translate(-50%, 0); }
 }
 

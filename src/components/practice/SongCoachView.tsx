@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IStudioAudioEngine } from '../../core/audioContract';
 import { normalizedKeyCenterX } from '../../core/freePlayTheory';
 import { BandMemberMeta } from '../../core/models';
-import { PRACTICE_SONGS, SongDifficultyMeta } from '../../core/practiceSongs';
+import {
+  ALL_BUILTIN_PRACTICE_SONGS,
+  PRACTICE_SONGS,
+  PRO_PRACTICE_SONGS,
+  SongDifficultyMeta,
+} from '../../core/practiceSongs';
 import { exportPracticeSongJson } from '../../core/songImporter';
 import {
   deleteCustomPracticeSong,
@@ -10,12 +15,25 @@ import {
   saveCustomPracticeSong,
 } from '../../core/storage';
 import { MusicalPalette } from '../../core/theme';
-import type { BandVibe, PracticeSong, SongDifficulty } from '../../core/types';
+import type {
+  BandVibe,
+  PracticeSong,
+  SongDifficulty,
+  StudioTier,
+} from '../../core/types';
 import { PracticeKeyboard } from './PracticeKeyboard';
 import { SongCreatorModal } from './SongCreatorModal';
+import { TrebleStaffStrip } from './TrebleStaffStrip';
 
 export type SongCoachMode = 'waitForMe' | 'jamFlow';
-type SongFilter = 'all' | SongDifficulty | 'custom';
+type SongFilter = 'all' | SongDifficulty | 'pro' | 'custom';
+type TimingGrade = 'perfect' | 'good' | 'early' | 'late';
+
+interface TimingFeedback {
+  grade: TimingGrade;
+  label: string;
+  seq: number;
+}
 
 export interface PracticeMicSignal {
   midiNote: number;
@@ -24,6 +42,7 @@ export interface PracticeMicSignal {
 
 export interface SongCoachViewProps {
   vibe: BandVibe;
+  studioTier?: StudioTier;
   audioEngine: IStudioAudioEngine;
   showFingerNumbers: boolean;
   octaveForgiving: boolean;
@@ -54,12 +73,25 @@ function slugifySongFilename(title: string): string {
 }
 
 function friendlyNoteLabel(midiNote: number): string {
-  if (midiNote === 70) return 'B♭';
-  return MusicalPalette.noteLetter(midiNote);
+  switch (Math.round(midiNote)) {
+    case 61:
+      return 'C♯';
+    case 63:
+      return 'E♭';
+    case 66:
+      return 'F♯';
+    case 68:
+      return 'A♭';
+    case 70:
+      return 'B♭';
+    default:
+      return MusicalPalette.noteLetter(midiNote);
+  }
 }
 
 export function SongCoachView({
   vibe,
+  studioTier = 'little',
   audioEngine,
   showFingerNumbers,
   octaveForgiving,
@@ -67,6 +99,8 @@ export function SongCoachView({
   onUserKeyTap,
   onCelebrate,
 }: SongCoachViewProps) {
+  const isPro = studioTier === 'pro';
+
   const [customSongs, setCustomSongs] = useState<PracticeSong[]>([]);
   const [songFilter, setSongFilter] = useState<SongFilter>('all');
   const [creatorOpen, setCreatorOpen] = useState<boolean>(false);
@@ -75,6 +109,22 @@ export function SongCoachView({
     null
   );
   const [exportToast, setExportToast] = useState<string | null>(null);
+
+  // Pro Jam Sheet-Music Staff & Practice Metronome toggles
+  const [showStaff, setShowStaff] = useState<boolean>(isPro);
+  const [metronomeOn, setMetronomeOn] = useState<boolean>(false);
+
+  // Encouraging Timing & Accuracy Scoring (surfaced in Pro Jam mode)
+  const [perfectCount, setPerfectCount] = useState<number>(0);
+  const [goodCount, setGoodCount] = useState<number>(0);
+  const [earlyLateCount, setEarlyLateCount] = useState<number>(0);
+  const [streak, setStreak] = useState<number>(0);
+  const [bestStreak, setBestStreak] = useState<number>(0);
+  const [scoreCreditSum, setScoreCreditSum] = useState<number>(0);
+  const [waitForMeFirstTryHits, setWaitForMeFirstTryHits] = useState<number>(0);
+  const [missedCount, setMissedCount] = useState<number>(0);
+  const [lastTimingFeedback, setLastTimingFeedback] =
+    useState<TimingFeedback | null>(null);
 
   const [selectedSong, setSelectedSong] = useState<PracticeSong>(
     PRACTICE_SONGS[0]
@@ -125,6 +175,23 @@ export function SongCoachView({
   completedNoteIdsRef.current = completedNoteIds;
   const octaveForgivingRef = useRef(octaveForgiving);
   octaveForgivingRef.current = octaveForgiving;
+  const isProRef = useRef(isPro);
+  isProRef.current = isPro;
+  const metronomeOnRef = useRef(metronomeOn);
+  metronomeOnRef.current = metronomeOn;
+  const lastMetronomeBeatRef = useRef<number>(-1);
+
+  const perfectCountRef = useRef<number>(0);
+  const goodCountRef = useRef<number>(0);
+  const earlyLateCountRef = useRef<number>(0);
+  const streakRef = useRef<number>(0);
+  const bestStreakRef = useRef<number>(0);
+  const scoreCreditSumRef = useRef<number>(0);
+  const waitForMeFirstTryHitsRef = useRef<number>(0);
+  const waitForMeMissedCurrentNoteRef = useRef<boolean>(false);
+  const missedNoteIdsRef = useRef<Set<number>>(new Set());
+  const timingSeqRef = useRef<number>(0);
+  const timingFeedbackTimerRef = useRef<number | null>(null);
 
   const previewRunIdRef = useRef<number>(0);
   const isPreviewingRef = useRef<boolean>(false);
@@ -147,16 +214,65 @@ export function SongCoachView({
     };
   }, []);
 
+  const builtinSongs = useMemo(
+    () => (isPro ? ALL_BUILTIN_PRACTICE_SONGS : PRACTICE_SONGS),
+    [isPro]
+  );
+
   const allSongs = useMemo(
-    () => [...PRACTICE_SONGS, ...customSongs],
-    [customSongs]
+    () => [...builtinSongs, ...customSongs],
+    [builtinSongs, customSongs]
   );
 
   const filteredSongs = useMemo(() => {
     if (songFilter === 'all') return allSongs;
+    if (songFilter === 'pro') return allSongs.filter((song) => song.proPack === true);
     if (songFilter === 'custom') return customSongs;
     return allSongs.filter((song) => song.difficulty === songFilter);
   }, [allSongs, customSongs, songFilter]);
+
+  const resetScoringState = useCallback(() => {
+    perfectCountRef.current = 0;
+    goodCountRef.current = 0;
+    earlyLateCountRef.current = 0;
+    streakRef.current = 0;
+    bestStreakRef.current = 0;
+    scoreCreditSumRef.current = 0;
+    waitForMeFirstTryHitsRef.current = 0;
+    waitForMeMissedCurrentNoteRef.current = false;
+    missedNoteIdsRef.current = new Set();
+    lastMetronomeBeatRef.current = -1;
+
+    if (timingFeedbackTimerRef.current !== null) {
+      window.clearTimeout(timingFeedbackTimerRef.current);
+      timingFeedbackTimerRef.current = null;
+    }
+
+    setPerfectCount(0);
+    setGoodCount(0);
+    setEarlyLateCount(0);
+    setStreak(0);
+    setBestStreak(0);
+    setScoreCreditSum(0);
+    setWaitForMeFirstTryHits(0);
+    setMissedCount(0);
+    setLastTimingFeedback(null);
+  }, []);
+
+  const showTimingFeedbackBadge = useCallback(
+    (grade: TimingGrade, label: string) => {
+      const seq = ++timingSeqRef.current;
+      setLastTimingFeedback({ grade, label, seq });
+      if (timingFeedbackTimerRef.current !== null) {
+        window.clearTimeout(timingFeedbackTimerRef.current);
+      }
+      timingFeedbackTimerRef.current = window.setTimeout(() => {
+        setLastTimingFeedback((prev) => (prev?.seq === seq ? null : prev));
+        timingFeedbackTimerRef.current = null;
+      }, 1150);
+    },
+    []
+  );
 
   const resetSongPositionToStart = useCallback(() => {
     currentBeatRef.current = 0;
@@ -170,7 +286,8 @@ export function SongCoachView({
     setWaitingForNote(false);
     setCompletedNoteIds(new Set());
     setIsCompleted(false);
-  }, []);
+    resetScoringState();
+  }, [resetScoringState]);
 
   const stopPreview = useCallback(() => {
     previewRunIdRef.current += 1;
@@ -233,6 +350,7 @@ export function SongCoachView({
       setWaitingForNote(false);
       setCompletedNoteIds(new Set());
       setIsCompleted(false);
+      resetScoringState();
       const first = song.notes[0];
       setBannerMessage(
         first
@@ -240,7 +358,7 @@ export function SongCoachView({
           : 'Ready to play!'
       );
     },
-    [stopPreview]
+    [resetScoringState, stopPreview]
   );
 
   const handleSelectSong = useCallback(
@@ -251,6 +369,22 @@ export function SongCoachView({
     },
     [resetSong]
   );
+
+  // Sync Pro Jam defaults cleanly when parent switches Little Jam <-> Pro Jam
+  const prevIsProRef = useRef(isPro);
+  useEffect(() => {
+    if (prevIsProRef.current !== isPro) {
+      prevIsProRef.current = isPro;
+      setShowStaff(isPro);
+      if (!isPro) {
+        setMetronomeOn(false);
+        setSongFilter((prev) => (prev === 'pro' ? 'all' : prev));
+        if (songRef.current.proPack) {
+          handleSelectSong(PRACTICE_SONGS[0]);
+        }
+      }
+    }
+  }, [handleSelectSong, isPro]);
 
   const handleTogglePlay = useCallback(() => {
     void audioEngine.unlock();
@@ -300,6 +434,8 @@ export function SongCoachView({
     setMode(nextMode);
     modeRef.current = nextMode;
     waitingForNoteRef.current = false;
+    waitForMeMissedCurrentNoteRef.current = false;
+    lastMetronomeBeatRef.current = Math.floor(currentBeatRef.current) - 1;
     setWaitingForNote(false);
 
     if (isPlayingRef.current && nextMode === 'waitForMe') {
@@ -350,7 +486,9 @@ export function SongCoachView({
         setCurrentBeat(note.startBeat);
         setCurrentNoteIndex(note.id);
         setPreviewActiveNote(note.midiNote);
-        audioEngine.noteOn('synthUnicorn', note.midiNote, 96, 'funkyPiano');
+        audioEngine.noteOn('synthUnicorn', note.midiNote, 96, 'funkyPiano', {
+          bypassMixer: true,
+        });
       }, startMs);
 
       const stopTimer = window.setTimeout(() => {
@@ -417,6 +555,43 @@ export function SongCoachView({
         }
       } else {
         currentBeatRef.current += beatAdvance;
+
+        // Optional Pro practice metronome click on every whole beat during Keep Going
+        if (
+          metronomeOnRef.current &&
+          currentBeatRef.current < song.totalBeats
+        ) {
+          const wholeBeat = Math.floor(currentBeatRef.current);
+          if (wholeBeat >= 0 && wholeBeat > lastMetronomeBeatRef.current) {
+            lastMetronomeBeatRef.current = wholeBeat;
+            audioEngine.playDrum('hihat', 48, {
+              recordable: false,
+              bypassMixer: true,
+            });
+          }
+        }
+
+        // Gently break streak if a note passes beyond the ±0.75 beat window untouched
+        let missedAdded = false;
+        for (const note of song.notes) {
+          if (note.startBeat + 0.75 < currentBeatRef.current) {
+            if (
+              !completedNoteIdsRef.current.has(note.id) &&
+              !missedNoteIdsRef.current.has(note.id)
+            ) {
+              missedNoteIdsRef.current.add(note.id);
+              missedAdded = true;
+            }
+          } else {
+            break;
+          }
+        }
+        if (missedAdded) {
+          streakRef.current = 0;
+          setStreak(0);
+          setMissedCount(missedNoteIdsRef.current.size);
+        }
+
         let idx = currentNoteIndexRef.current;
         while (
           idx < song.notes.length - 1 &&
@@ -443,7 +618,7 @@ export function SongCoachView({
 
     rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [finishSong, isCompleted, isPlaying]);
+  }, [audioEngine, finishSong, isCompleted, isPlaying]);
 
   // Core Note Evaluation (touch, keyboard, or acoustic mic)
   const evaluatePlayedNote = useCallback(
@@ -491,6 +666,40 @@ export function SongCoachView({
           completedNoteIdsRef.current = nextDone;
           setCompletedNoteIds(nextDone);
 
+          // Track first-try accuracy gently without interrupting Wait-for-Me flow
+          if (!waitForMeMissedCurrentNoteRef.current) {
+            waitForMeFirstTryHitsRef.current += 1;
+            perfectCountRef.current += 1;
+            scoreCreditSumRef.current += 1.0;
+            streakRef.current += 1;
+            if (streakRef.current > bestStreakRef.current) {
+              bestStreakRef.current = streakRef.current;
+              setBestStreak(bestStreakRef.current);
+            }
+            setWaitForMeFirstTryHits(waitForMeFirstTryHitsRef.current);
+            setPerfectCount(perfectCountRef.current);
+            setScoreCreditSum(scoreCreditSumRef.current);
+            setStreak(streakRef.current);
+            if (isProRef.current) {
+              showTimingFeedbackBadge('perfect', '✨ Perfect!');
+            }
+          } else {
+            goodCountRef.current += 1;
+            scoreCreditSumRef.current += 0.75;
+            streakRef.current = 1;
+            if (streakRef.current > bestStreakRef.current) {
+              bestStreakRef.current = streakRef.current;
+              setBestStreak(bestStreakRef.current);
+            }
+            setGoodCount(goodCountRef.current);
+            setScoreCreditSum(scoreCreditSumRef.current);
+            setStreak(1);
+            if (isProRef.current) {
+              showTimingFeedbackBadge('good', '👍 Good');
+            }
+          }
+          waitForMeMissedCurrentNoteRef.current = false;
+
           waitingForNoteRef.current = false;
           setWaitingForNote(false);
           currentBeatRef.current = Math.max(
@@ -514,12 +723,15 @@ export function SongCoachView({
             );
           }
         } else {
+          waitForMeMissedCurrentNoteRef.current = true;
+          streakRef.current = 0;
+          setStreak(0);
           setBannerMessage(
             `Nice try! Look for the glowing ${friendlyNoteLabel(target.midiNote)} key ✨`
           );
         }
       } else {
-        // Keep Going: generous ±0.75 beat window
+        // Keep Going: generous ±0.75 beat window with encouraging timing grade
         const matched = song.notes.find(
           (note) =>
             !completedNoteIdsRef.current.has(note.id) &&
@@ -531,14 +743,61 @@ export function SongCoachView({
           nextDone.add(matched.id);
           completedNoteIdsRef.current = nextDone;
           setCompletedNoteIds(nextDone);
+
+          const beatDelta = currentBeatRef.current - matched.startBeat;
+          const absDelta = Math.abs(beatDelta);
+          let grade: TimingGrade;
+          let label: string;
+          let credit: number;
+
+          if (absDelta <= 0.2) {
+            grade = 'perfect';
+            label = '✨ Perfect!';
+            credit = 1.0;
+            perfectCountRef.current += 1;
+            setPerfectCount(perfectCountRef.current);
+          } else if (absDelta <= 0.45) {
+            grade = 'good';
+            label = '👍 Good';
+            credit = 0.85;
+            goodCountRef.current += 1;
+            setGoodCount(goodCountRef.current);
+          } else {
+            grade = beatDelta < 0 ? 'early' : 'late';
+            label = beatDelta < 0 ? '⏱️ Early' : '⏱️ Late';
+            credit = 0.65;
+            earlyLateCountRef.current += 1;
+            setEarlyLateCount(earlyLateCountRef.current);
+          }
+
+          scoreCreditSumRef.current += credit;
+          streakRef.current += 1;
+          if (streakRef.current > bestStreakRef.current) {
+            bestStreakRef.current = streakRef.current;
+            setBestStreak(bestStreakRef.current);
+          }
+          setScoreCreditSum(scoreCreditSumRef.current);
+          setStreak(streakRef.current);
+          if (isProRef.current) {
+            showTimingFeedbackBadge(grade, label);
+          }
+
           pulseSprite();
           setBannerMessage(
-            POSITIVE_PHRASES[matched.id % POSITIVE_PHRASES.length]
+            isProRef.current
+              ? `${label} ${POSITIVE_PHRASES[matched.id % POSITIVE_PHRASES.length]}`
+              : POSITIVE_PHRASES[matched.id % POSITIVE_PHRASES.length]
           );
         }
       }
     },
-    [finishSong, pulseSprite, resetSongPositionToStart, stopPreview]
+    [
+      finishSong,
+      pulseSprite,
+      resetSongPositionToStart,
+      showTimingFeedbackBadge,
+      stopPreview,
+    ]
   );
 
   // Incoming acoustic mic signal
@@ -552,7 +811,9 @@ export function SongCoachView({
     (midiNote: number, velocity: number) => {
       void audioEngine.unlock();
       onUserKeyTap?.();
-      audioEngine.noteOn('synthUnicorn', midiNote, velocity, 'funkyPiano');
+      audioEngine.noteOn('synthUnicorn', midiNote, velocity, 'funkyPiano', {
+        bypassMixer: true,
+      });
       setPressedNotes((prev) => new Set(prev).add(midiNote));
       evaluatePlayedNote(midiNote, false);
     },
@@ -584,6 +845,9 @@ export function SongCoachView({
       }
       if (exportToastTimerRef.current !== null) {
         window.clearTimeout(exportToastTimerRef.current);
+      }
+      if (timingFeedbackTimerRef.current !== null) {
+        window.clearTimeout(timingFeedbackTimerRef.current);
       }
     };
   }, [stopPreview]);
@@ -716,6 +980,67 @@ export function SongCoachView({
       ? Math.round((completedNoteIds.size / selectedSong.notes.length) * 100)
       : 0;
 
+  const liveAccuracyPct = useMemo(() => {
+    if (mode === 'waitForMe') {
+      if (completedNoteIds.size === 0) return null;
+      return Math.min(
+        100,
+        Math.round((waitForMeFirstTryHits / completedNoteIds.size) * 100)
+      );
+    }
+    const evaluated = completedNoteIds.size + missedCount;
+    if (evaluated === 0) return null;
+    return Math.min(100, Math.round((scoreCreditSum / evaluated) * 100));
+  }, [
+    completedNoteIds.size,
+    missedCount,
+    mode,
+    scoreCreditSum,
+    waitForMeFirstTryHits,
+  ]);
+
+  const finalAccuracyPct = useMemo(() => {
+    const total = selectedSong.notes.length;
+    if (total === 0) return 100;
+    if (mode === 'waitForMe') {
+      return Math.min(100, Math.round((waitForMeFirstTryHits / total) * 100));
+    }
+    return Math.min(100, Math.round((scoreCreditSum / total) * 100));
+  }, [mode, scoreCreditSum, selectedSong.notes.length, waitForMeFirstTryHits]);
+
+  const earnedGoldStars =
+    finalAccuracyPct >= 85 ? 3 : finalAccuracyPct >= 65 ? 2 : 1;
+
+  const starHeadline =
+    earnedGoldStars === 3
+      ? 'Gold Star Performance!'
+      : earnedGoldStars === 2
+        ? 'Awesome Groove!'
+        : 'Great Finish! Try again to boost your stars!';
+
+  const filterOptions = useMemo(() => {
+    const items: Array<{ id: SongFilter; label: string }> = [
+      { id: 'all', label: `All (${allSongs.length})` },
+      { id: 'starter', label: '★ Starter' },
+      { id: 'groovy', label: '★★ Groovy' },
+      { id: 'superstar', label: '★★★ Superstar' },
+    ];
+    if (isPro) {
+      items.push({
+        id: 'pro',
+        label: `🏆 Pro (${PRO_PRACTICE_SONGS.length})`,
+      });
+    }
+    items.push({
+      id: 'custom',
+      label:
+        customSongs.length > 0
+          ? `✨ My Songs (${customSongs.length})`
+          : '✨ My Songs',
+    });
+    return items;
+  }, [allSongs.length, customSongs.length, isPro]);
+
   const handleNextSong = useCallback(() => {
     const idx = allSongs.findIndex((s) => s.id === selectedSong.id);
     const nextSong = allSongs[(idx + 1) % allSongs.length] ?? PRACTICE_SONGS[0];
@@ -739,21 +1064,7 @@ export function SongCoachView({
           role="radiogroup"
           aria-label="Filter practice songs"
         >
-          {(
-            [
-              { id: 'all', label: `All (${allSongs.length})` },
-              { id: 'starter', label: '★ Starter' },
-              { id: 'groovy', label: '★★ Groovy' },
-              { id: 'superstar', label: '★★★ Superstar' },
-              {
-                id: 'custom',
-                label:
-                  customSongs.length > 0
-                    ? `✨ My Songs (${customSongs.length})`
-                    : '✨ My Songs',
-              },
-            ] as const
-          ).map((item) => {
+          {filterOptions.map((item) => {
             const active = songFilter === item.id;
             return (
               <button
@@ -761,7 +1072,9 @@ export function SongCoachView({
                 type="button"
                 role="radio"
                 aria-checked={active}
-                className={`sc-filter-pill${active ? ' is-active' : ''}`}
+                className={`sc-filter-pill${active ? ' is-active' : ''}${
+                  item.id === 'pro' ? ' is-pro-pill' : ''
+                }`}
                 onClick={() => setSongFilter(item.id)}
               >
                 {item.label}
@@ -844,6 +1157,9 @@ export function SongCoachView({
                     </span>
                     <span className="sc-song-diff">
                       {diff.starsText} {diff.label}
+                      {song.proPack && (
+                        <span className="sc-pro-tag">🏆 Pro</span>
+                      )}
                       {song.isCustom && (
                         <span className="sc-custom-tag">✨ Custom</span>
                       )}
@@ -962,6 +1278,32 @@ export function SongCoachView({
               🐇
             </span>
           </div>
+
+          <button
+            type="button"
+            aria-pressed={showStaff}
+            className={`pr-btn pr-btn-sm sc-staff-toggle${
+              showStaff ? ' pr-btn-glow is-active' : ''
+            }`}
+            onClick={() => setShowStaff((prev) => !prev)}
+            title="Show or hide treble clef sheet music strip"
+          >
+            🎼 Staff
+          </button>
+
+          {isPro && (
+            <button
+              type="button"
+              aria-pressed={metronomeOn}
+              className={`pr-btn pr-btn-sm sc-click-toggle${
+                metronomeOn ? ' pr-btn-positive is-active' : ''
+              }`}
+              onClick={() => setMetronomeOn((prev) => !prev)}
+              title="Play a quiet beat click during Keep Going mode"
+            >
+              🥁 Click
+            </button>
+          )}
         </div>
       </div>
 
@@ -977,9 +1319,42 @@ export function SongCoachView({
           <div className="sc-hud-center">
             <div className="sc-hud-row">
               <span className="sc-banner-msg">{bannerMessage}</span>
-              <span className="sc-counter-pill">
-                {completedNoteIds.size} / {selectedSong.notes.length}
-              </span>
+              <div className="sc-hud-badges">
+                {isPro && lastTimingFeedback && (
+                  <span
+                    key={lastTimingFeedback.seq}
+                    className={`sc-timing-badge is-${lastTimingFeedback.grade}`}
+                    aria-live="polite"
+                  >
+                    {lastTimingFeedback.label}
+                  </span>
+                )}
+                {isPro && (
+                  <>
+                    <span
+                      className={`sc-pro-stat-pill sc-streak-pill${
+                        streak >= 3 ? ' is-hot' : ''
+                      }`}
+                      aria-label={`Combo streak ${streak}x`}
+                    >
+                      🔥 {streak}x
+                    </span>
+                    <span
+                      className="sc-pro-stat-pill sc-accuracy-pill"
+                      aria-label={
+                        liveAccuracyPct !== null
+                          ? `Accuracy ${liveAccuracyPct} percent`
+                          : 'Accuracy ready'
+                      }
+                    >
+                      🎯 {liveAccuracyPct !== null ? `${liveAccuracyPct}%` : '--%'}
+                    </span>
+                  </>
+                )}
+                <span className="sc-counter-pill">
+                  {completedNoteIds.size} / {selectedSong.notes.length}
+                </span>
+              </div>
             </div>
             <div className="sc-progress-track">
               <div
@@ -995,6 +1370,17 @@ export function SongCoachView({
             </div>
           )}
         </div>
+
+        {/* Optional Live SVG Treble Clef Sheet-Music Reading Strip */}
+        {showStaff && (
+          <TrebleStaffStrip
+            notes={selectedSong.notes}
+            currentNoteIndex={currentNoteIndex}
+            completedNoteIds={completedNoteIds}
+            vibe={vibe}
+            showNoteNames
+          />
+        )}
 
         <div className="sc-highway" aria-label="Falling rainbow note highway">
           <div className="sc-lane-guides">
@@ -1055,10 +1441,58 @@ export function SongCoachView({
             <h3 className="pr-finish-title">
               🎉 Woohoo! You Rocked {selectedSong.title}!
             </h3>
-            <p className="pr-finish-sub">
-              ⭐⭐⭐ {completedNoteIds.size} of {selectedSong.notes.length} notes
-              played with {bandMate.displayName}!
-            </p>
+            {isPro ? (
+              <div className="sc-pro-summary-card">
+                <div
+                  className="sc-gold-stars"
+                  aria-label={`${earnedGoldStars} out of 3 gold stars`}
+                >
+                  {[1, 2, 3].map((starIdx) => (
+                    <span
+                      key={starIdx}
+                      className={`sc-gold-star${
+                        starIdx <= earnedGoldStars ? ' is-earned' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      ★
+                    </span>
+                  ))}
+                </div>
+                <p className="sc-pro-summary-headline">{starHeadline}</p>
+                <div className="sc-pro-summary-stats">
+                  <div className="sc-pro-summary-stat">
+                    <span className="sc-pro-summary-value">
+                      {finalAccuracyPct}%
+                    </span>
+                    <span className="sc-pro-summary-label">Accuracy</span>
+                  </div>
+                  <div className="sc-pro-summary-stat">
+                    <span className="sc-pro-summary-value">{perfectCount}</span>
+                    <span className="sc-pro-summary-label">
+                      {mode === 'jamFlow' ? 'Perfects' : 'First-Try'}
+                    </span>
+                  </div>
+                  <div className="sc-pro-summary-stat">
+                    <span className="sc-pro-summary-value">
+                      🔥 {bestStreak}x
+                    </span>
+                    <span className="sc-pro-summary-label">Best Streak</span>
+                  </div>
+                </div>
+                {mode === 'jamFlow' && (goodCount > 0 || earlyLateCount > 0) && (
+                  <p className="sc-pro-summary-breakdown">
+                    ✨ {perfectCount} Perfect · 👍 {goodCount} Good · ⏱️{' '}
+                    {earlyLateCount} Early/Late
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="pr-finish-sub">
+                ⭐⭐⭐ {completedNoteIds.size} of {selectedSong.notes.length} notes
+                played with {bandMate.displayName}!
+              </p>
+            )}
             <div className="pr-finish-actions">
               <button
                 type="button"

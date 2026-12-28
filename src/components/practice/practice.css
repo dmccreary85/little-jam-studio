@@ -762,6 +762,20 @@
   font-weight: 900;
 }
 
+.sc-pro-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.22);
+  border: 1px solid rgba(253, 224, 71, 0.72);
+  color: #fef08a;
+  font-size: 0.66rem;
+  font-weight: 900;
+}
+
+.sc-filter-pill.is-pro-pill:not(.is-active) {
+  color: #fde68a;
+}
+
 .sc-custom-actions {
   display: flex;
   align-items: center;
@@ -866,7 +880,7 @@
   background: var(--pr-lane);
   box-shadow: 0 5px 0 var(--pr-ink);
   overflow: hidden;
-  min-height: 235px;
+  min-height: 185px;
   flex: 1 1 auto;
 }
 
@@ -926,6 +940,200 @@
   flex-shrink: 0;
 }
 
+.sc-hud-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.sc-pro-stat-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.sc-streak-pill.is-hot {
+  background: rgba(251, 146, 60, 0.34);
+  border-color: #fdba74;
+  color: #ffedd5;
+}
+
+.sc-accuracy-pill {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(125, 211, 252, 0.55);
+  color: #e0f2fe;
+}
+
+.sc-timing-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--pr-ink);
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--pr-ink);
+  animation: sc-timing-pop 0.22s ease-out;
+}
+
+.sc-timing-badge.is-perfect {
+  background: #fde047;
+  color: var(--pr-ink);
+}
+
+.sc-timing-badge.is-good {
+  background: #6ee7b7;
+  color: var(--pr-ink);
+}
+
+.sc-timing-badge.is-early,
+.sc-timing-badge.is-late {
+  background: #bae6fd;
+  color: #0c4a6e;
+}
+
+@keyframes sc-timing-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.86);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Treble Clef Sheet-Music Reading Strip */
+
+.sc-staff-strip {
+  padding: 4px 8px;
+  background: rgba(20, 16, 52, 0.55);
+  border-bottom: 1.5px solid var(--pr-stroke);
+  z-index: 3;
+}
+
+.sc-staff-strip[data-vibe='cozyCraft'] {
+  background: rgba(52, 37, 28, 0.55);
+}
+
+.sc-staff-svg {
+  display: block;
+  width: 100%;
+  max-height: 82px;
+  height: auto;
+  border-radius: 10px;
+  border: 2px solid var(--pr-ink);
+  box-shadow: 0 3px 0 rgba(15, 18, 36, 0.45);
+}
+
+.sc-staff-accidental,
+.sc-staff-note-label {
+  font-family: var(--font-display), system-ui, sans-serif;
+  user-select: none;
+}
+
+.sc-staff-active-ring {
+  animation: sc-staff-pulse 1.15s ease-in-out infinite;
+}
+
+@keyframes sc-staff-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+/* Pro Song Completion Gold Stars & Stats Card */
+
+.sc-pro-summary-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-radius: 18px;
+  border: 2.5px solid var(--pr-ink);
+  background: rgba(255, 253, 247, 0.96);
+  color: var(--pr-ink);
+  box-shadow: 0 4px 0 var(--pr-ink);
+  max-width: 390px;
+  width: 100%;
+}
+
+.sc-gold-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.sc-gold-star {
+  color: #cbd5e1;
+  text-shadow: 0 2px 0 rgba(30, 35, 56, 0.28);
+}
+
+.sc-gold-star.is-earned {
+  color: #facc15;
+  text-shadow: 0 2px 0 #b45309, 0 0 14px rgba(250, 204, 21, 0.75);
+}
+
+.sc-pro-summary-headline {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.96rem;
+  color: var(--pr-ink);
+}
+
+.sc-pro-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.sc-pro-summary-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(30, 35, 56, 0.06);
+  border: 1.5px solid rgba(30, 35, 56, 0.14);
+}
+
+.sc-pro-summary-value {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: var(--pr-ink);
+}
+
+.sc-pro-summary-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #475569;
+}
+
+.sc-pro-summary-breakdown {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #475569;
+}
+
 .sc-progress-track {
   height: 9px;
   border-radius: 999px;
@@ -958,7 +1166,7 @@
 .sc-highway {
   position: relative;
   flex: 1 1 auto;
-  min-height: 165px;
+  min-height: 125px;
   overflow: hidden;
 }
 
@@ -1774,6 +1982,27 @@
 }
 
 @media (max-width: 720px) {
+  .sc-hud-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .sc-banner-msg {
+    flex: 1 1 100%;
+    font-size: 0.86rem;
+    white-space: normal;
+  }
+
+  .sc-stage-hud {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .sc-hud-sprite {
+    width: 40px;
+    height: 40px;
+  }
+
   .pr-root {
     padding: 8px 10px 14px;
     gap: 8px;

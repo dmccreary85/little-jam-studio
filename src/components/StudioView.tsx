@@ -1,4 +1,5 @@
 import { BandStage } from './BandStage';
+import { ProStudioStage } from './ProStudioStage';
 import { ProducerCoachBanner } from './ProducerCoachBanner';
 import { SfxGagStrip } from './SfxGagStrip';
 import { BassDeck } from './decks/BassDeck';
@@ -8,12 +9,12 @@ import { SynthDeck } from './decks/SynthDeck';
 import { useStudio } from '../state/StudioContext';
 
 export function StudioView() {
-  const { selectedMember } = useStudio();
+  const { selectedMember, studioTier } = useStudio();
 
   return (
     <div className="studio-view">
       <ProducerCoachBanner />
-      <BandStage />
+      {studioTier === 'pro' ? <ProStudioStage /> : <BandStage />}
 
       {selectedMember === 'dinoDrummer' && <DrumDeck />}
       {selectedMember === 'bassBear' && <BassDeck />}

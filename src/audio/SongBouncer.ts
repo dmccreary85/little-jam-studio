@@ -1,16 +1,29 @@
 import type { BounceWavOptions } from '../core/audioContract';
 import {
+  ALL_BAND_MEMBERS,
   ALL_DRUM_LANES,
   DRUM_STEP_COUNT,
+  DRUM_STEP_COUNT_16,
   LOOP_BARS,
   TOTAL_LOOP_BEATS,
-  audibleBassNotes,
-  audibleSynthNotes,
+  audibleNotesInSection,
   clampBpm,
+  expandDrum8To16,
+  getDrumResolution,
+  getMasterFxSettings,
+  getMemberVolume,
+  getSectionData,
+  getSwingAmount,
+  hasSectionBContent,
   isMemberAudible,
   wrappedBeat,
 } from '../core/models';
-import type { DrumLane, ParrotClipEntry, SongProject } from '../core/types';
+import type {
+  DrumLane,
+  ParrotClipEntry,
+  SongProject,
+  SongSectionId,
+} from '../core/types';
 import { getParrotTriggerBeats, scheduleParrotClipNode } from './ParrotMixer';
 import { decodeWavOrAudio, encodeWav } from './SampleProcessor';
 import {
@@ -26,7 +39,6 @@ import {
 export const DEFAULT_BOUNCE_LOOPS = 2;
 export const DEFAULT_BOUNCE_SAMPLE_RATE = 44100;
 export const BOUNCE_TAIL_SECONDS = 1.5;
-const STEPS_PER_LOOP = 32; // 4 bars x 8 eighth-note steps
 
 /** Musical velocity accents for the 8-step drum grid matching `LoopSequence.swift`. */
 export function drumGrooveVelocity(lane: DrumLane, gridStep: number): number {
@@ -112,6 +124,21 @@ export async function bounceSongToWav(
   const offlineCtx = new OfflineCtxCtor(2, totalFrames, sampleRate);
   const bus = createMasterBus(offlineCtx, offlineCtx.destination, false);
 
+  // Apply per-member mixer volumes and master FX cleanly to offline bounce
+  for (const member of ALL_BAND_MEMBERS) {
+    bus.memberBuses[member].gain.value = getMemberVolume(project, member);
+  }
+  const fx = getMasterFxSettings(project);
+  if (bus.masterFilter) {
+    bus.masterFilter.frequency.value = fx.filterCutoffHz;
+  }
+  bus.reverbSend.gain.value = fx.reverbMix * 0.45;
+  bus.masterReverbTap.gain.value = 1.0;
+  if (bus.delayNode && bus.delayWet) {
+    bus.delayNode.delayTime.value = Math.min(1.2, Math.max(0.12, (60 / bpm) * 0.75));
+    bus.delayWet.gain.value = fx.delayMix;
+  }
+
   // 1. Resolve custom sampler buffer for offline context if needed
   let offlineCustomSample: CustomSampleSlot | null = null;
   if (options.customSampleBlob) {
@@ -170,26 +197,53 @@ export async function bounceSongToWav(
   const synthAudible = isMemberAudible(project, 'synthUnicorn');
 
   const bassPatch = bassPatchForVibe(project.vibe);
-  const bassNotes = bassAudible ? audibleBassNotes(project) : [];
-  const synthNotes = synthAudible ? audibleSynthNotes(project) : [];
+  const drumRes = getDrumResolution(project);
+  const swing = getSwingAmount(project);
+  const useChainAB =
+    project.sectionPlayback === 'chainAB' && hasSectionBContent(project);
+  const defaultSectionId: SongSectionId =
+    project.activeSection === 'B' ? 'B' : 'A';
 
   for (let loopIndex = 0; loopIndex < loops; loopIndex++) {
     const loopStartSec = loopIndex * loopSec;
+    const sectionId: SongSectionId = useChainAB
+      ? loopIndex % 2 === 0
+        ? 'A'
+        : 'B'
+      : defaultSectionId;
+    const sectionData = getSectionData(project, sectionId);
+    const bassNotes = bassAudible
+      ? audibleNotesInSection(sectionData, 'bassBear')
+      : [];
+    const synthNotes = synthAudible
+      ? audibleNotesInSection(sectionData, 'synthUnicorn')
+      : [];
 
-    // Drums: 32 eighth-note steps per 4-bar loop
+    // Drums: 8-step (32/loop) or 16-step (64/loop) with Groove Swing
     if (drumsAudible) {
-      for (let step = 0; step < STEPS_PER_LOOP; step++) {
-        const gridStep = step % DRUM_STEP_COUNT;
-        const stepTime = loopStartSec + step * 0.5 * beatSec;
+      const stepsPerBar = drumRes === 16 ? DRUM_STEP_COUNT_16 : DRUM_STEP_COUNT;
+      const stepBeats = drumRes === 16 ? 0.25 : 0.5;
+      const totalSteps = stepsPerBar * 4;
+      const pattern =
+        drumRes === 16
+          ? (sectionData.drumPattern16 ?? expandDrum8To16(sectionData.drumPattern))
+          : sectionData.drumPattern;
+      for (let step = 0; step < totalSteps; step++) {
+        const gridStep = step % stepsPerBar;
+        const swingOffsetSec =
+          swing > 0 && gridStep % 2 === 1 ? swing * stepBeats * beatSec * 0.55 : 0;
+        const stepTime = loopStartSec + step * stepBeats * beatSec + swingOffsetSec;
+        const velocityIndex = drumRes === 16 ? Math.floor(gridStep / 2) : gridStep;
+        const ghostScale = drumRes === 16 && gridStep % 2 === 1 ? 0.84 : 1.0;
         for (const lane of ALL_DRUM_LANES) {
-          if (project.drumPattern[lane][gridStep]) {
+          if (pattern[lane][gridStep]) {
             triggerDrum(
               offlineCtx,
-              bus.input,
+              bus.memberBuses.dinoDrummer,
               lane,
               project.vibe,
               stepTime,
-              drumGrooveVelocity(lane, gridStep)
+              Math.round(drumGrooveVelocity(lane, velocityIndex) * ghostScale)
             );
           }
         }
@@ -201,13 +255,13 @@ export async function bounceSongToWav(
       if (note.velocity <= 0) continue;
       const startSec = loopStartSec + wrappedBeat(note.startBeat) * beatSec;
       const durSec = Math.max(0.0625, note.durationBeats) * beatSec;
-      scheduleMelodicNote(offlineCtx, bus.input, {
+      scheduleMelodicNote(offlineCtx, bus.memberBuses.bassBear, {
         patch: bassPatch,
         midiNote: note.midiNote,
         velocity: note.velocity,
         startTime: startSec,
         durationSec: durSec,
-        reverbSend: bus.reverbSend,
+        reverbSend: null,
       });
     }
 
@@ -217,14 +271,14 @@ export async function bounceSongToWav(
       const startSec = loopStartSec + wrappedBeat(note.startBeat) * beatSec;
       const durSec = Math.max(0.0625, note.durationBeats) * beatSec;
       const patch = melodicPatchForSynthVoice(note.instrumentVoice);
-      scheduleMelodicNote(offlineCtx, bus.input, {
+      scheduleMelodicNote(offlineCtx, bus.memberBuses.synthUnicorn, {
         patch,
         midiNote: note.midiNote,
         velocity: note.velocity,
         startTime: startSec,
         durationSec: durSec,
         customSample: patch === 'customSampler' ? offlineCustomSample : null,
-        reverbSend: bus.reverbSend,
+        reverbSend: null,
       });
     }
 
@@ -235,7 +289,7 @@ export async function bounceSongToWav(
       const triggers = getParrotTriggerBeats(clip);
       const maxDurationSec = clip.repeatEveryBar ? barSec : loopSec;
       for (const triggerBeat of triggers) {
-        scheduleParrotClipNode(offlineCtx, bus.input, buffer, {
+        scheduleParrotClipNode(offlineCtx, bus.memberBuses.sillyParrot, buffer, {
           fx: clip.fx,
           startTime: loopStartSec + triggerBeat * beatSec,
           maxDurationSec,

@@ -13,13 +13,18 @@ import type {
 } from '../../core/audioContract';
 import { noteNameWithOctave } from '../../core/freePlayTheory';
 import { BandMemberMeta } from '../../core/models';
-import { PRACTICE_LESSONS, PRACTICE_SONGS } from '../../core/practiceSongs';
+import {
+  ALL_BUILTIN_PRACTICE_SONGS,
+  PRACTICE_LESSONS,
+  PRACTICE_SONGS,
+  PRO_PRACTICE_SONGS,
+} from '../../core/practiceSongs';
 import {
   loadCompletedMissionIds,
   PRODUCER_MISSIONS,
 } from '../../core/producerMissions';
 import { getPracticePalette, getStudioPalette } from '../../core/theme';
-import type { BandVibe, ProducerMissionId } from '../../core/types';
+import type { BandVibe, ProducerMissionId, StudioTier } from '../../core/types';
 import { CopyParrotView } from './CopyParrotView';
 import { KeyboardExplorerView } from './KeyboardExplorerView';
 import { ProducerLabView } from './ProducerLabView';
@@ -28,6 +33,7 @@ import './practice.css';
 
 export interface PracticeHubViewProps {
   vibe: BandVibe;
+  studioTier?: StudioTier;
   audioEngine: IStudioAudioEngine;
   completedMissions?: ProducerMissionId[];
   onStartProducerMission?: (missionId: ProducerMissionId) => void;
@@ -71,10 +77,15 @@ const ACTIVITY_TABS: ReadonlyArray<{
 
 export function PracticeHubView({
   vibe,
+  studioTier = 'little',
   audioEngine,
   completedMissions,
   onStartProducerMission,
 }: PracticeHubViewProps) {
+  const isPro = studioTier === 'pro';
+  const builtinSongCount = isPro
+    ? ALL_BUILTIN_PRACTICE_SONGS.length
+    : PRACTICE_SONGS.length;
   const practicePalette = getPracticePalette(vibe);
   const studioPalette = getStudioPalette(vibe);
 
@@ -221,7 +232,12 @@ export function PracticeHubView({
     screen === 'songCoach' || screen === 'copyParrot' || screen === 'explorer';
 
   return (
-    <div className="pr-root" data-vibe={vibe} style={rootStyle}>
+    <div
+      className="pr-root"
+      data-vibe={vibe}
+      data-tier={studioTier}
+      style={rootStyle}
+    >
       {/* Top Bar */}
       <div className="pr-topbar">
         <div className="pr-topbar-left">
@@ -361,21 +377,27 @@ export function PracticeHubView({
                     className="pr-activity-badge"
                     style={{ background: '#FFCA3A' }}
                   >
-                    🎵 {PRACTICE_SONGS.length} Songs
+                    {isPro
+                      ? `🎵 ${builtinSongCount} Songs · 🏆 Pro`
+                      : `🎵 ${builtinSongCount} Songs`}
                   </span>
                   <h3 className="pr-activity-title">
-                    Song Coach · {PRACTICE_SONGS.length} Songs
+                    {isPro
+                      ? `Song Coach · ${builtinSongCount} Songs (incl. ${PRO_PRACTICE_SONGS.length} Pro Classics)`
+                      : `Song Coach · ${builtinSongCount} Songs`}
                   </h3>
                 </div>
               </div>
               <p className="pr-activity-desc">
-                Play along with falling rainbow notes, lyrics, and finger
-                guides! Choose Wait for Me or Keep Going, or create and import
-                your own custom songs.
+                {isPro
+                  ? 'Play 24 built-in songs including 8 classical Pro challenges with live treble clef sheet music, timing accuracy, combo streaks & practice metronome!'
+                  : 'Play along with falling rainbow notes, lyrics, and finger guides! Choose Wait for Me or Keep Going, or create and import your own custom songs.'}
               </p>
               <div className="pr-activity-footer">
                 <span style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--pr-card-muted)' }}>
-                  16 classics + Custom Song Maker &amp; MIDI import
+                  {isPro
+                    ? '16 classics + 8 Pro Classics · Treble Staff & Timing Score'
+                    : '16 classics + Custom Song Maker & MIDI import'}
                 </span>
                 <span
                   className="pr-activity-cta"
@@ -533,6 +555,7 @@ export function PracticeHubView({
       {screen === 'songCoach' && (
         <SongCoachView
           vibe={vibe}
+          studioTier={studioTier}
           audioEngine={audioEngine}
           showFingerNumbers={showFingerNumbers}
           octaveForgiving={octaveForgiving}

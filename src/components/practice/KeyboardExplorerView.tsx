@@ -241,7 +241,9 @@ export function KeyboardExplorerView({
       const playMidi =
         member === 'bassBear' ? Math.max(36, midiNote - 12) : midiNote;
 
-      audioEngine.noteOn(member, playMidi, velocity, voice);
+      audioEngine.noteOn(member, playMidi, velocity, voice, {
+        bypassMixer: true,
+      });
       heldNotesRef.current.add(midiNote);
       setPressedNotes((prev) => new Set(prev).add(midiNote));
       evaluatePlayedNote(midiNote, false);
@@ -279,7 +281,9 @@ export function KeyboardExplorerView({
     if (lesson.kind === 'sequence' && lesson.sequence) {
       const step = lesson.sequence[stepIndexRef.current];
       if (!step) return;
-      audioEngine.noteOn('synthUnicorn', step.midiNote, 98, 'funkyPiano');
+      audioEngine.noteOn('synthUnicorn', step.midiNote, 98, 'funkyPiano', {
+        bypassMixer: true,
+      });
       previewTimerRef.current = window.setTimeout(() => {
         audioEngine.noteOff('synthUnicorn', step.midiNote);
       }, 450);
@@ -287,7 +291,9 @@ export function KeyboardExplorerView({
       const chord = lesson.chords[chordIndexRef.current];
       if (!chord) return;
       chord.midiNotes.forEach((n) =>
-        audioEngine.noteOn('synthUnicorn', n, 92, 'sparkleKeytar')
+        audioEngine.noteOn('synthUnicorn', n, 92, 'sparkleKeytar', {
+          bypassMixer: true,
+        })
       );
       previewTimerRef.current = window.setTimeout(() => {
         chord.midiNotes.forEach((n) => audioEngine.noteOff('synthUnicorn', n));
