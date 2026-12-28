@@ -7,7 +7,9 @@ A kid-friendly, browser-based music studio, rainbow keyboard, and piano practice
 | Band Studio (Showtime Stage) | Cozy Craft & Silly Parrot |
 | :---: | :---: |
 | ![Band Studio in Showtime Stage mode](docs/screenshots/studio-showtime.webp) | ![Cozy Craft vibe and Silly Parrot Voice Booth](docs/screenshots/studio-cozy-parrot.webp) |
-| **Free Play 6-Layer Looper** | **Practice Hub (16-Song Coach & Custom Song Maker)** |
+| **Pro Jam Mini-DAW & 16-Step Beat Lab (Ages 7–10)** | **Pro Practice (24 Songs & Treble Clef Staff)** |
+| ![Pro Jam Mini-DAW 4-track mixer, Section A/B, and 16-step Beat Lab](docs/screenshots/pro-jam-daw.webp) | ![Pro Practice Song Coach with live SVG Treble Clef sheet music and 24 built-in songs](docs/screenshots/pro-jam-practice.webp) |
+| **Free Play 6-Layer Looper** | **Practice Hub (Little Jam Song Coach & Custom Song Maker)** |
 | ![Free Play rainbow keyboard and 4-bar looper](docs/screenshots/freeplay.webp) | ![Practice Song Coach with falling rainbow notes, difficulty filters, and Add Song](docs/screenshots/practice-songcoach.webp) |
 
 ## Key Features
